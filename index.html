@@ -243,7 +243,7 @@ function daysBetween(a, b){ return Math.round((new Date(b + 'T12:00:00Z') - new 
 function hoursSince(ts){ return ts ? (Date.now() - new Date(ts).getTime()) / 36e5 : 1e9; }
 function toast(msg, ms = 2400){ const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), ms); }
 function loading(on){ $('loading').classList.toggle('hidden', !on); }
-function errMsg(e){ const m = (e && (e.message || e.error_description)) || String(e); if(/fetch|network/i.test(m)) return 'Интернет нест ё суст аст. Боз кӯшиш кунед.'; return m; }
+function errMsg(e){ const m = (e && (e.message || e.error_description)) || String(e); if(/fetch|network|load failed/i.test(m)) return 'Ба база пайваст нашуд. Интернетро санҷед ё база ҳанӯз танзим нашудааст.'; return m; }
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id' + Date.now() + Math.random().toString(16).slice(2));
 
 /* =====================================================================
