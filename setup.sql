@@ -293,6 +293,10 @@ end $$;
 
 revoke all on public.shop_staff, public.shop_log, public.shop_items, public.shop_cash,
               public.shop_days, public.shop_photos from anon;
+grant usage on schema public to authenticated;
+grant select on public.shop_staff, public.shop_log to authenticated;
+grant select, insert, update, delete on public.shop_items, public.shop_cash, public.shop_days, public.shop_photos to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
 
 -- Ҷои суратҳо (пинҳон, танҳо барои кормандон)
 insert into storage.buckets (id, name, public)
