@@ -149,6 +149,19 @@ nav .dot{position:absolute;top:6px;right:calc(50% - 18px);width:9px;height:9px;b
 #loading{position:fixed;inset:0;z-index:95;background:rgba(255,255,255,.6);display:flex;align-items:center;justify-content:center}
 .spin{width:38px;height:38px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--gold);animation:sp 0.8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
+.ac{display:flex;flex-direction:column;border-radius:12px;overflow:hidden;margin-top:6px;box-shadow:0 6px 18px rgba(15,30,51,.12)}
+.ac:empty{display:none}
+.ac button{padding:12px;text-align:left;background:#fff;border-bottom:1px solid var(--line);font-weight:600}
+.ac button:active{background:#F6F0E0}
+.calc{background:var(--bg);border-radius:12px;padding:6px 12px;margin-bottom:12px}
+.calc:empty{display:none}
+.calc .row{display:flex;justify-content:space-between;padding:6px 0;font-size:15px}
+.calc .tot{border-top:2px solid var(--ink);font-size:19px;font-weight:700}
+.money .sum{font-weight:700;border-bottom:2px solid var(--line)}
+.money .prof{background:#F2FAF5;margin:4px -8px;padding:8px;border-radius:10px;border:0}
+.act.main2{background:var(--navy);color:#fff}
+.setup{border:2px solid var(--gold)}
+details summary{cursor:pointer;list-style:none}
 @media (min-width:700px){.stats{grid-template-columns:repeat(4,1fr)}.actions{grid-template-columns:repeat(6,1fr)}}
 </style>
 </head>
@@ -366,57 +379,52 @@ const S = { me: null, items: [], cash: [], days: [], photos: [], staff: [], day:
 const isOwner = () => S.me && S.me.role === 'owner';
 const staffName = email => { const s = S.staff.find(x => x.email === email); return s ? s.name : (email || '').split('@')[0]; };
 const alive = x => !x.deleted;
-const isQuick = it => !!it.quick; // фурӯши «бе анбор» (аксессуар ва ғ.)
 
-/* ---------- Calculations ---------- */
+/* =====================================================================
+   ҲИСОБ — қоидаи пул
+   Касса (пули кор) = сармоя − харидҳо + нархи хариди молҳои фурӯхташуда
+   Касса + Бор (анбор) = Сармоя (ҳамеша)
+   Фоида (алоҳида)  = фоидаи фурӯшҳо − хароҷот − фоидаи гирифташуда
+   Дар қуттӣ бояд бошад = Касса + Фоида
+   ===================================================================== */
 const profitOf = it => num(it.sell_price) - num(it.buy_price);
-function debtLeft(it){
-  if(!it.sold || it.payment !== 'debt' || it.deleted) return 0;
-  const back = S.cash.filter(c => alive(c) && c.kind === 'debt_paid' && c.item_id === it.id).reduce((a, c) => a + num(c.amount), 0);
-  return Math.max(0, num(it.sell_price) - num(it.paid) - back);
-}
-function cashUpTo(d){ // пули нақд дар касса дар охири рӯзи d
-  let s = 0;
-  for(const it of S.items){
-    if(!alive(it)) continue;
-    if(it.bought_day <= d && it.buy_payment === 'cash') s -= num(it.buy_price);
-    if(it.sold && it.sold_day <= d){ if(it.payment === 'cash') s += num(it.sell_price); else if(it.payment === 'debt') s += num(it.paid); }
-  }
+function moneyAt(d){
+  let capital = 0, kassa = 0, stock = 0, stockN = 0, profit = 0;
   for(const c of S.cash){
-    if(!alive(c) || c.day > d || c.payment !== 'cash') continue;
-    s += (c.kind === 'cash_in' || c.kind === 'debt_paid') ? num(c.amount) : -num(c.amount);
+    if(!alive(c) || c.day > d) continue;
+    if(c.kind === 'cash_in'){ capital += num(c.amount); kassa += num(c.amount); }
+    else if(c.kind === 'expense') profit -= num(c.amount);
+    else if(c.kind === 'to_owner') profit -= num(c.amount);
   }
-  return s;
+  for(const it of S.items){
+    if(!alive(it) || it.bought_day > d) continue;
+    kassa -= num(it.buy_price);
+    if(it.sold && it.sold_day <= d){ kassa += num(it.buy_price); profit += profitOf(it); }
+    else { stock += num(it.buy_price); stockN++; }
+  }
+  return { capital, kassa, stock, stockN, profit, drawer: kassa + profit };
 }
-function stockAt(d){ return S.items.filter(it => alive(it) && it.bought_day <= d && !(it.sold && it.sold_day <= d)); }
 function dayStats(d){
   const sales = S.items.filter(it => alive(it) && it.sold && it.sold_day === d);
-  const buys  = S.items.filter(it => alive(it) && it.bought_day === d && !isQuick(it));
+  const buys  = S.items.filter(it => alive(it) && it.bought_day === d);
   const cash  = S.cash.filter(c => alive(c) && c.day === d);
-  let profit = 0, loss = 0, revenue = 0, card = 0, debtGiven = 0;
-  for(const it of sales){
-    const p = profitOf(it); if(p >= 0) profit += p; else loss += -p;
-    revenue += num(it.sell_price);
-    if(it.payment === 'card') card += num(it.sell_price);
-    if(it.payment === 'debt') debtGiven += num(it.sell_price) - num(it.paid);
-  }
+  let profit = 0, loss = 0, revenue = 0;
+  for(const it of sales){ const p = profitOf(it); if(p >= 0) profit += p; else loss += -p; revenue += num(it.sell_price); }
   const sum = k => cash.filter(c => c.kind === k).reduce((a, c) => a + num(c.amount), 0);
   const expense = sum('expense');
-  const st = stockAt(d);
+  const m = moneyAt(d);
   const closed = S.days.find(x => x.day === d);
-  const cashEnd = cashUpTo(d);
   return {
-    sales, buys, cash, profit, loss, revenue, card, debtGiven, expense,
+    sales, buys, cash, profit, loss, revenue, expense,
     net: profit - loss - expense,
     buyTotal: buys.reduce((a, it) => a + num(it.buy_price), 0),
-    toOwner: sum('to_owner'), cashIn: sum('cash_in'), debtBack: sum('debt_paid'),
-    stockValue: st.reduce((a, it) => a + num(it.buy_price), 0), stockCount: st.length,
-    cashEnd, closed, diff: closed ? num(closed.cash_counted) - cashEnd : null,
+    taken: sum('to_owner'), capitalIn: sum('cash_in'),
+    m, closed, diff: closed ? num(closed.cash_counted) - m.drawer : null,
     photos: S.photos.filter(p => p.day === d)
   };
 }
 
-/* ---------- Permissions (сервер ҳам ҳамин қоидаро санҷида мебарад) ---------- */
+/* ---------- Иҷозатҳо (сервер ҳам ҳамин қоидаро месанҷад) ---------- */
 const recent = ts => hoursSince(ts) < CFG.EDIT_HOURS;
 const canEditBuy  = it => isOwner() || (!it.deleted && recent(it.created_at));
 const canEditSale = it => isOwner() || (!it.deleted && recent(it.sold_at));
@@ -424,7 +432,74 @@ const canEditCash = c  => isOwner() || (!c.deleted && recent(c.created_at));
 const canEditDay  = d  => isOwner() || !d || recent(d.closed_at);
 
 /* =====================================================================
-   LOCK SCREEN
+   КАТАЛОГИ ТЕЛЕФОНҲО (ёрдам ҳангоми навиштани ном)
+   ===================================================================== */
+const CATALOG = (() => {
+  const L = [];
+  const add = (brand, list) => list.forEach(m => L.push((brand ? brand + ' ' : '') + m));
+  const ip = [];
+  ['17 Pro Max','17 Pro','17','Air','16e'].forEach(x => ip.push(x));
+  for(const n of [16, 15, 14]) ip.push(`${n}`, `${n} Plus`, `${n} Pro`, `${n} Pro Max`);
+  for(const n of [13, 12]) ip.push(`${n}`, `${n} mini`, `${n} Pro`, `${n} Pro Max`);
+  ip.push('11', '11 Pro', '11 Pro Max', 'SE 2022', 'SE 2020', 'XS Max', 'XS', 'XR', 'X', '8 Plus', '8', '7 Plus', '7');
+  add('iPhone', ip);
+  const sg = [];
+  for(const n of [25, 24, 23, 22, 21, 20]) sg.push(`S${n} Ultra`, `S${n}+`, `S${n}`, `S${n} FE`);
+  sg.push('S10+', 'S10', 'S10e', 'S9+', 'S9', 'S8', 'Note 20 Ultra', 'Note 20', 'Note 10+', 'Note 10', 'Note 9');
+  for(const n of [7, 6, 5, 4, 3]) sg.push(`Z Fold${n}`, `Z Flip${n}`);
+  ['A56','A55','A54','A53','A52','A51','A50','A36','A35','A34','A33','A32','A31','A30','A26','A25','A24','A23','A22','A21s','A20','A16','A15','A14','A13','A12','A10','A06','A05s','A05','A04','A03','M54','M34','M14'].forEach(x => sg.push(x));
+  add('Samsung Galaxy', sg);
+  const rn = [];
+  for(const n of [15, 14, 13, 12, 11, 10, 9, 8]) rn.push(`Note ${n}`, `Note ${n} Pro`, `Note ${n} Pro+`, `Note ${n}S`);
+  ['15C','14C','13C','13','12C','12','10C','10A','10','9C','9A','9','A5','A3','A2','A1'].forEach(x => rn.push(x));
+  add('Xiaomi Redmi', rn);
+  add('Xiaomi Poco', ['X7 Pro','X7','X6 Pro','X6','X5 Pro','X5','X4 Pro','X3 Pro','F7','F6 Pro','F6','F5 Pro','F5','F4','F3','M6 Pro','M5','M4 Pro','M3','C75','C65']);
+  add('Xiaomi', ['15 Ultra','15','14T Pro','14T','14 Ultra','14','13T Pro','13T','13','12T','12','11T Pro','11T']);
+  add('Honor', ['X9c','X9b','X9a','X9','X8c','X8b','X8a','X8','X7c','X7b','X7','X6b','X6','X5','400','200','90','Magic 7 Pro','Magic 6 Pro']);
+  add('Huawei', ['Pura 70','P60 Pro','P50','P40','P30 Pro','P30','Mate 60','Nova 13','Nova 12','Nova 11','Nova 10','Nova 9','Y9']);
+  add('Tecno', ['Spark 40','Spark 40 Pro','Spark 30','Spark 30 Pro','Spark 20','Spark 20 Pro','Spark 10','Camon 40','Camon 30','Camon 20','Pova 7','Pova 6','Pova 5']);
+  add('Infinix', ['Hot 60','Hot 50','Hot 40','Hot 30','Note 50','Note 40','Note 30','Smart 9','Smart 8','Smart 7','Zero 40']);
+  add('Realme', ['14','12','11','C75','C67','C61','C55','C53','C51','Note 60','Note 50']);
+  add('Google Pixel', ['10 Pro','10','9 Pro','9','8 Pro','8','7 Pro','7','6 Pro','6']);
+  add('Vivo', ['Y39','Y29','Y28','Y27','Y17s','V40','V30']);
+  add('Oppo', ['A80','A78','A58','A38','A18','A17','Reno 12','Reno 11']);
+  add('Nokia', ['105','106','110','3310']);
+  add('', ['AirPods', 'AirPods Pro', 'Зарядка', 'Кабел', 'Чехол', 'Шиша (стекло)', 'Наушник', 'Powerbank', 'Apple Watch', 'Smart Watch']);
+  return L;
+})();
+const ALIAS = [
+  [/айфон|айфн|айфо|айф|афон|ифон|ай/g, 'iphone '], [/самсунг|самсун|самс|сам/g, 'samsung '], [/галакси|гэлакси|гал/g, 'galaxy '],
+  [/редми|рэдми|ред/g, 'redmi '], [/сяоми|ксиоми|шаоми|ксяоми|сяо/g, 'xiaomi '], [/поко/g, 'poco '], [/хонор|хон/g, 'honor '],
+  [/хуавей|хуавэй|хуа/g, 'huawei '], [/текно|тек/g, 'tecno '], [/инфиникс|инфи/g, 'infinix '], [/реалми|реал/g, 'realme '],
+  [/пиксел[ь]?/g, 'pixel '], [/виво/g, 'vivo '], [/оппо/g, 'oppo '], [/нокиа|нокия/g, 'nokia '], [/промакс/g, 'pro max '],
+  [/про/g, 'pro '], [/макс/g, 'max '], [/ультра/g, 'ultra '], [/плюс/g, 'plus '], [/мини/g, 'mini '], [/ноут|нот/g, 'note '],
+  [/флип/g, 'flip'], [/фолд/g, 'fold'], [/эйр|эир/g, 'air '], [/чехол|чех/g, 'чехол '], [/заряд/g, 'зарядка '], [/аирподс|эйрподс/g, 'airpods ']
+];
+function normQ(q){
+  q = ' ' + String(q).toLowerCase().replace(/ё/g, 'е') + ' ';
+  for(const [re, to] of ALIAS) q = q.replace(new RegExp('(?:' + re.source + ')[^\\s\\d+]*', 'g'), to);
+  q = q.replace(/\bi(\d)/g, 'iphone $1').replace(/\bs(\d)/g, 's$1').replace(/\+/g, '+ ');
+  return q.split(/\s+/).filter(Boolean);
+}
+function suggest(q, limit = 8){
+  const qt = normQ(q); if(!qt.length) return [];
+  const used = {};
+  S.items.forEach(i => { const k = i.model.trim(); used[k] = (used[k] || 0) + 1; });
+  const pool = [...Object.keys(used).sort((a, b) => used[b] - used[a]), ...CATALOG];
+  const seen = new Set(), out = [];
+  pool.forEach((m, idx) => {
+    const key = m.toLowerCase(); if(seen.has(key)) return; seen.add(key);
+    const ct = key.replace(/\+/g, '+ ').split(/\s+/).filter(Boolean);
+    let exact = 0;
+    const ok = qt.every(t => ct.some(c => { if(c === t){ exact++; return true; } return c.startsWith(t); }));
+    if(ok) out.push({ m, score: (used[m] ? 1000 + used[m] : 0) + exact * 10 - ct.length, idx });
+  });
+  return out.sort((a, b) => b.score - a.score || a.idx - b.idx).slice(0, limit).map(x => x.m);
+}
+const STORAGE = ['64GB', '128GB', '256GB', '512GB', '1TB'];
+
+/* =====================================================================
+   ЭКРАНИ КОД
    ===================================================================== */
 let code = '';
 function showLock(forOwner){
@@ -451,40 +526,32 @@ async function key(k){
   if(code.length < 6){ $('lockErr').textContent = 'Код бояд на кам аз 6 рақам бошад'; return; }
   loading(true);
   try{
-    const prev = S.me;
     const m = await DB.signIn(code);
-    if(S.pendingOwner && m.role !== 'owner'){
-      $('lockErr').textContent = 'Ин коди соҳиб нест';
-      S.me = m; code = ''; drawDots(); return;
-    }
     S.me = m; code = '';
-    if(m.role === 'owner' && (S.pendingOwner || !prev)) S.tab = S.pendingOwner ? 'cabinet' : S.tab;
+    if(S.pendingOwner && m.role !== 'owner'){ $('lockErr').textContent = 'Ин коди соҳиб нест'; drawDots(); return; }
+    if(m.role === 'owner' && S.pendingOwner) S.tab = 'cabinet';
     await enterApp();
   }catch(e){ $('lockErr').textContent = errMsg(e); code = ''; drawDots(); }
   finally{ loading(false); }
 }
 $('lockCancel').onclick = async () => {
-  // соҳиб кабинетро накушод — ба ҳисоби шогирд бармегардем (агар сессия бошад)
   const m = await DB.me().catch(() => null);
   if(m){ S.me = m; enterApp(); } else showLock(false);
 };
 
 /* =====================================================================
-   APP SHELL
+   APP
    ===================================================================== */
 async function enterApp(){
   $('lock').classList.add('hidden'); $('app').classList.remove('hidden');
   if(!isOwner() && S.tab === 'cabinet') S.tab = 'today';
-  drawHeader(); drawNav(); renderMain(); // фавран
+  drawHeader(); drawNav(); renderMain();
   await refresh();
   armOwnerLock();
 }
 async function refresh(silent){
-  try{
-    const d = await DB.loadAll();
-    Object.assign(S, d);
-    renderMain(); drawNav();
-  }catch(e){ if(!silent) toast(errMsg(e), 4000); }
+  try{ Object.assign(S, await DB.loadAll()); renderMain(); drawNav(); }
+  catch(e){ if(!silent) toast(errMsg(e), 4000); }
 }
 function drawHeader(){
   $('who').innerHTML = `${esc(S.me.name)}<br>${isOwner() ? 'соҳиб' : 'фурӯшанда'}`;
@@ -494,9 +561,7 @@ $('hLock').onclick = async () => {
   if(isOwner()){ await DB.signOut(); S.me = null; S.tab = 'today'; showLock(false); toast('Кабинет қулф шуд'); }
   else showLock(true);
 };
-const TABS = [
-  ['today', '📋', 'Рӯз'], ['stock', '📦', 'Анбор'], ['debts', '🤝', 'Насия'], ['photos', '📷', 'Витрина'], ['cabinet', '🔐', 'Кабинет']
-];
+const TABS = [['today', '📋', 'Рӯз'], ['stock', '📦', 'Анбор'], ['photos', '📷', 'Витрина'], ['cabinet', '🔐', 'Кабинет']];
 function drawNav(){
   const needPhoto = nowHour() >= CFG.PHOTO_HOUR && !S.photos.some(p => p.day === today());
   $('nav').innerHTML = TABS.filter(t => t[0] !== 'cabinet' || isOwner()).map(([k, i, l]) =>
@@ -516,170 +581,132 @@ function renderMain(){
   const m = $('main');
   if(S.tab === 'today') m.innerHTML = viewToday();
   else if(S.tab === 'stock') m.innerHTML = viewStock();
-  else if(S.tab === 'debts') m.innerHTML = viewDebts();
   else if(S.tab === 'photos'){ m.innerHTML = viewPhotos(); loadPhotoUrls(); }
   else if(S.tab === 'cabinet'){ m.innerHTML = isOwner() ? viewCabinet() : ''; if(isOwner()) loadPhotoUrls(); }
 }
 
 /* =====================================================================
-   VIEW: ИМРӮЗ / РӮЗ
+   РӮЗ
    ===================================================================== */
+function moneyCard(m, title){
+  return `<div class="card money"><h3>${title}</h3>
+    <div class="kv"><span>💼 Касса (пули кор)</span><b>${fmt(m.kassa)}</b></div>
+    <div class="kv"><span>📦 Бор дар анбор <span class="muted small">${m.stockN} дона</span></span><b>${fmt(m.stock)}</b></div>
+    <div class="kv sum"><span>Сармоя (касса + бор)</span><b>${fmt(m.kassa + m.stock)}</b></div>
+    <div class="kv prof"><span>💰 Фоида (алоҳида, барои гирифтан)</span><b class="${cls(m.profit)}">${fmt(m.profit)}</b></div>
+    <div class="kv"><span>💵 Дар қуттӣ бояд бошад <span class="muted small">касса + фоида</span></span><b>${fmt(m.drawer)}</b></div>
+  </div>`;
+}
 function viewToday(){
   const d = S.day, s = dayStats(d);
-  const ops = [];
-  for(const it of S.items){
-    if(!isOwner() && it.deleted) continue;
-    if(it.bought_day === d && !isQuick(it))
-      ops.push({ t: it.created_at, kind: 'buy', it });
-    if(it.sold && it.sold_day === d) ops.push({ t: it.sold_at || it.created_at, kind: 'sale', it });
-  }
-  for(const c of S.cash){ if(c.day === d && (isOwner() || !c.deleted)) ops.push({ t: c.created_at, kind: c.kind, c }); }
-  ops.sort((a, b) => String(b.t).localeCompare(String(a.t)));
-
   let h = '';
+  if(!S.cash.some(c => alive(c) && c.kind === 'cash_in')){
+    h += `<div class="card setup"><h3>👋 Оғози кор</h3>
+      <p class="small muted" style="margin-bottom:10px">Бо чанд пул кор сар мекунед? (масалан 50 000). Ин пул <b>касса</b> мешавад.</p>
+      <div class="row2"><input class="search" id="capIn" inputmode="decimal" placeholder="50000" style="margin:0"><button class="btn gold sm" data-a="capSave">Сар кардан</button></div></div>`;
+  }
   if(d === today() && nowHour() >= CFG.PHOTO_HOUR && !s.photos.length)
     h += `<div class="banner"><span style="font-size:22px">📷</span><div style="flex:1">Сурати витринаи имрӯз гирифта нашудааст.</div><button class="btn sm gold" data-a="photo">Сурат</button></div>`;
 
   h += `<div class="stats">
-    <div class="stat big"><div class="l">Фоидаи соф (фоида − зарар − хароҷот)</div><div class="v">${fmtS(s.net)}</div><div class="s">${s.sales.length} фурӯш · гардиш ${fmt(s.revenue)}</div></div>
-    <div class="stat"><div class="l">Фоида</div><div class="v pos">${fmt(s.profit)}</div></div>
-    <div class="stat"><div class="l">Зарар</div><div class="v ${s.loss ? 'neg' : ''}">${fmt(s.loss)}</div><div class="s">фурӯш арзонтар аз харид</div></div>
-    <div class="stat"><div class="l">Хароҷот</div><div class="v ${s.expense ? 'neg' : ''}">${fmt(s.expense)}</div></div>
-    <div class="stat"><div class="l">Харид (бор омад)</div><div class="v">${fmt(s.buyTotal)}</div><div class="s">${s.buys.length} дона</div></div>
-    <div class="stat"><div class="l">Суми бор (анбор)</div><div class="v">${fmt(s.stockValue)}</div><div class="s">${s.stockCount} дона дар охири рӯз</div></div>
-    <div class="stat"><div class="l">Суми касса (нақд)</div><div class="v">${fmt(s.cashEnd)}</div><div class="s">${s.card ? 'бо карт: ' + fmt(s.card) : 'бояд дар касса бошад'}</div></div>
+    <div class="stat big"><div class="l">Фоидаи ${d === today() ? 'имрӯз' : 'рӯз'}</div><div class="v">${fmtS(s.net)}</div>
+      <div class="s">${s.loss ? 'зарар ' + fmt(s.loss) + ' · ' : ''}${s.expense ? 'хароҷот ' + fmt(s.expense) : 'бе хароҷот'}</div></div>
+    <div class="stat"><div class="l">📥 Харид</div><div class="v">${fmt(s.buyTotal)}</div><div class="s">${s.buys.length} дона</div></div>
+    <div class="stat"><div class="l">💰 Фурӯш</div><div class="v">${fmt(s.revenue)}</div><div class="s">${s.sales.length} дона</div></div>
   </div>`;
 
   h += `<div class="actions">
     <button class="act main" data-a="sale"><span class="i">💰</span>Фурӯш</button>
-    <button class="act" data-a="buy"><span class="i">📥</span>Харид</button>
+    <button class="act main2" data-a="buy"><span class="i">📥</span>Харид</button>
     <button class="act" data-a="expense"><span class="i">💸</span>Хароҷот</button>
-    <button class="act" data-a="to_owner"><span class="i">📤</span>Ба соҳиб</button>
-    <button class="act" data-a="cash_in"><span class="i">➕</span>Пул ворид</button>
+    <button class="act" data-a="to_owner"><span class="i">🏦</span>Фоида гирифтан</button>
     <button class="act" data-a="photo"><span class="i">📷</span>Витрина</button>
+    <button class="act" data-a="close"><span class="i">🧮</span>Пӯшидани рӯз</button>
   </div>`;
 
+  // Амалиёт
+  const ops = [];
+  for(const it of S.items){
+    if(!isOwner() && it.deleted) continue;
+    if(it.bought_day === d) ops.push({ t: it.created_at, kind: 'buy', it });
+    if(it.sold && it.sold_day === d) ops.push({ t: it.sold_at || it.created_at, kind: 'sale', it });
+  }
+  for(const c of S.cash) if(c.day === d && (isOwner() || !c.deleted)) ops.push({ t: c.created_at, kind: c.kind, c });
+  ops.sort((a, b) => String(b.t).localeCompare(String(a.t)));
   h += `<div class="card"><h3>Амалиёти рӯз <span class="muted small">${ops.length}</span></h3>`;
   h += ops.length ? ops.map(opRow).join('') : `<div class="empty">Ҳанӯз чизе сабт нашудааст</div>`;
   h += `</div>`;
 
-  // Debts and extra
-  if(s.debtGiven || s.debtBack || s.toOwner || s.cashIn){
-    h += `<div class="card"><h3>Дигар</h3>
-      ${s.debtGiven ? `<div class="kv"><span>Ба насия дода шуд</span><b class="neg">${fmt(s.debtGiven)}</b></div>` : ''}
-      ${s.debtBack ? `<div class="kv"><span>Қарз баргашт</span><b class="pos">${fmt(s.debtBack)}</b></div>` : ''}
-      ${s.toOwner ? `<div class="kv"><span>Ба соҳиб фиристода шуд</span><b>${fmt(s.toOwner)}</b></div>` : ''}
-      ${s.cashIn ? `<div class="kv"><span>Пули ворид</span><b>${fmt(s.cashIn)}</b></div>` : ''}
-    </div>`;
-  }
+  h += moneyCard(s.m, d === today() ? '💼 Пул ҳозир' : '💼 Пул дар охири рӯз');
 
-  // Close day
   const c = s.closed;
-  h += `<div class="card"><h3>🧮 Пӯшидани рӯз ${c ? '<span class="tag">пӯшида</span>' : ''}</h3>
-    <div class="kv"><span>Бояд дар касса бошад</span><b>${fmt(s.cashEnd)}</b></div>`;
   if(c){
-    h += `<div class="kv"><span>Шумурда шуд</span><b>${fmt(c.cash_counted)}</b></div>
+    h += `<div class="card"><h3>🧮 Рӯз пӯшида шуд</h3>
+      <div class="kv"><span>Бояд дар қуттӣ бошад</span><b>${fmt(s.m.drawer)}</b></div>
+      <div class="kv"><span>Шумурда шуд</span><b>${fmt(c.cash_counted)}</b></div>
       <div class="kv"><span>Фарқ</span><b class="${cls(s.diff)}">${Math.abs(s.diff) < 0.01 ? '✓ дуруст' : (s.diff < 0 ? 'камбуд ' : 'зиёдатӣ ') + fmt(Math.abs(s.diff))}</b></div>
       ${c.note ? `<div class="kv"><span>Эзоҳ</span><span>${esc(c.note)}</span></div>` : ''}
-      <div class="small muted" style="margin:6px 0 10px">${esc(staffName(c.closed_by))} · ${dateTimeOf(c.closed_at)}</div>`;
+      <div class="small muted" style="margin-top:6px">${esc(staffName(c.closed_by))} · ${dateTimeOf(c.closed_at)}</div></div>`;
   }
-  if(canEditDay(c)) h += `<button class="btn ${c ? 'line' : 'gold'}" data-a="close">${c ? 'Тағйир додан' : 'Пулро шумурдам — рӯзро пӯшам'}</button>`;
-  h += `</div>`;
   return h;
 }
-const KIND = {
-  buy: ['📥', 'Харид'], sale: ['💰', 'Фурӯш'], expense: ['💸', 'Хароҷот'], to_owner: ['📤', 'Ба соҳиб'], cash_in: ['➕', 'Пули ворид'], debt_paid: ['🤝', 'Қарз баргашт']
-};
-const PAY = { cash: 'нақд', card: 'карт', debt: 'насия', none: '' };
+const KIND = { buy: ['📥', 'Харид'], sale: ['💰', 'Фурӯш'], expense: ['💸', 'Хароҷот'], to_owner: ['🏦', 'Фоида гирифта шуд'], cash_in: ['💼', 'Сармоя'], debt_paid: ['🤝', 'Қарз баргашт'] };
 function opRow(o){
-  const del = (o.it || o.c).deleted;
-  const edited = (o.it || o.c).edit_count > 0;
-  const flags = (del ? '<span class="tag r">нест шуд</span>' : '') + (isOwner() && edited && !del ? '<span class="tag">тағйир</span>' : '');
+  const r = o.it || o.c, del = r.deleted;
+  const flags = (del ? '<span class="tag r">нест шуд</span>' : '') + (isOwner() && r.edit_count > 0 && !del ? '<span class="tag">тағйир</span>' : '');
   if(o.kind === 'sale'){
     const it = o.it, p = profitOf(it);
     return `<button class="op ${del ? 'del' : ''}" data-open="item:${it.id}:sale"><span class="ic">💰</span><span class="b">
       <div class="n">${esc(it.model)}${flags}</div>
-      <div class="d">${timeOf(o.t)} · ${PAY[it.payment] || ''}${it.customer ? ' · ' + esc(it.customer) : ''}${it.imei ? ' · ' + esc(it.imei) : ''}</div></span>
-      <span class="a">${fmt(it.sell_price)}<div class="p ${cls(p)}">${fmtS(p)}</div></span></button>`;
+      <div class="d">${timeOf(o.t)} · ${fmt(it.buy_price)} → <b>${fmt(it.sell_price)}</b></div></span>
+      <span class="a ${cls(p)}">${fmtS(p)}</span></button>`;
   }
   if(o.kind === 'buy'){
     const it = o.it;
     return `<button class="op ${del ? 'del' : ''}" data-open="item:${it.id}:buy"><span class="ic">📥</span><span class="b">
       <div class="n">${esc(it.model)}${flags}</div>
-      <div class="d">${timeOf(o.t)} · харид${it.supplier ? ' аз ' + esc(it.supplier) : ''} · ${PAY[it.buy_payment]}</div></span>
-      <span class="a">${fmt(it.buy_price)}</span></button>`;
+      <div class="d">${timeOf(o.t)} · харид${it.supplier ? ' аз ' + esc(it.supplier) : ''}${it.imei ? ' · ' + esc(it.imei) : ''}</div></span>
+      <span class="a">−${fmt(it.buy_price)}</span></button>`;
   }
-  const c = o.c, [ic, lb] = KIND[c.kind];
-  const sign = (c.kind === 'cash_in' || c.kind === 'debt_paid') ? 'pos' : 'neg';
-  let title = lb + (c.note ? ': ' + esc(c.note) : '');
-  if(c.kind === 'debt_paid'){ const it = S.items.find(x => x.id === c.item_id); if(it) title = 'Қарз: ' + esc(it.customer || '') + ' — ' + esc(it.model); }
+  const c = o.c, [ic, lb] = KIND[c.kind] || ['•', c.kind];
+  const plus = c.kind === 'cash_in';
   return `<button class="op ${del ? 'del' : ''}" data-open="cash:${c.id}"><span class="ic">${ic}</span><span class="b">
-    <div class="n">${title}${flags}</div><div class="d">${timeOf(c.created_at)} · ${PAY[c.payment]} · ${esc(staffName(c.created_by))}</div></span>
-    <span class="a ${sign}">${sign === 'pos' ? '+' : '−'}${fmt(c.amount)}</span></button>`;
+    <div class="n">${lb}${c.note ? ': ' + esc(c.note) : ''}${flags}</div><div class="d">${timeOf(c.created_at)} · ${esc(staffName(c.created_by))}</div></span>
+    <span class="a ${plus ? 'pos' : 'neg'}">${plus ? '+' : '−'}${fmt(c.amount)}</span></button>`;
 }
 
 /* =====================================================================
-   VIEW: АНБОР
+   АНБОР
    ===================================================================== */
 function viewStock(){
   const t = today();
   const st = S.items.filter(it => alive(it) && !it.sold);
-  const q = S.stockQ.trim().toLowerCase();
-  const list = st.filter(it => !q || (it.model + ' ' + (it.imei || '') + ' ' + (it.note || '')).toLowerCase().includes(q))
+  const q = normQ(S.stockQ);
+  const list = st.filter(it => { if(!q.length) return true; const hay = (it.model + ' ' + (it.imei || '') + ' ' + (it.note || '')).toLowerCase(); return q.every(x => hay.includes(x)); })
     .sort((a, b) => a.bought_day.localeCompare(b.bought_day));
   const total = st.reduce((a, it) => a + num(it.buy_price), 0);
   const old = st.filter(it => daysBetween(it.bought_day, t) >= 30).length;
-  // гурӯҳ аз рӯи модел
-  const groups = {};
-  st.forEach(it => { const k = it.model.trim(); groups[k] = groups[k] || { n: 0, v: 0 }; groups[k].n++; groups[k].v += num(it.buy_price); });
   let h = `<div class="stats">
-    <div class="stat big"><div class="l">Суми бор</div><div class="v">${fmt(total)}</div><div class="s">${st.length} дона дар анбор</div></div>
-    <div class="stat"><div class="l">Моделҳо</div><div class="v">${Object.keys(groups).length}</div></div>
-    <div class="stat"><div class="l">Зиёда аз 30 рӯз</div><div class="v ${old ? 'neg' : ''}">${old}</div><div class="s">мол хобидааст</div></div>
+    <div class="stat big"><div class="l">Бор дар анбор</div><div class="v">${fmt(total)}</div><div class="s">${st.length} дона${old ? ` · ${old} дона зиёда аз 30 рӯз` : ''}</div></div>
   </div>
-  <button class="btn gold" data-a="buy" style="margin-bottom:12px">📥 Харид — мол илова кардан</button>
+  <div class="row2" style="margin-bottom:12px"><button class="btn gold" data-a="buy">📥 Харид</button><button class="btn" data-a="sale">💰 Фурӯш</button></div>
   <input class="search" id="stockQ" placeholder="🔍 Ҷустуҷӯ: модел ё IMEI" value="${esc(S.stockQ)}">
   <div class="card">`;
   h += list.length ? list.map(it => {
     const age = daysBetween(it.bought_day, t);
     return `<button class="op" data-open="item:${it.id}:stock"><span class="ic">📱</span><span class="b">
       <div class="n">${esc(it.model)}${age >= 30 ? `<span class="tag r">${age} рӯз</span>` : ''}</div>
-      <div class="d">${it.imei ? 'IMEI ' + esc(it.imei) + ' · ' : ''}${dayLabel(it.bought_day)}${age ? ' (' + age + ' рӯз)' : ''}</div></span>
+      <div class="d">${it.imei ? 'IMEI ' + esc(it.imei) + ' · ' : ''}${dayLabel(it.bought_day)}</div></span>
       <span class="a">${fmt(it.buy_price)}<div class="p muted">фурӯш ›</div></span></button>`;
-  }).join('') : `<div class="empty">${q ? 'Ёфт нашуд' : 'Анбор холӣ аст'}</div>`;
-  h += `</div>`;
-  return h;
+  }).join('') : `<div class="empty">${q.length ? 'Ёфт нашуд' : 'Анбор холӣ аст'}</div>`;
+  return h + `</div>`;
 }
 
 /* =====================================================================
-   VIEW: НАСИЯ
-   ===================================================================== */
-function viewDebts(){
-  const list = S.items.filter(it => debtLeft(it) > 0.009).sort((a, b) => a.sold_day.localeCompare(b.sold_day));
-  const total = list.reduce((a, it) => a + debtLeft(it), 0);
-  let h = `<div class="stats"><div class="stat big"><div class="l">Ҳамагӣ қарздорон ба мо</div><div class="v">${fmt(total)}</div><div class="s">${list.length} нафар/фурӯш</div></div></div><div class="card">`;
-  h += list.length ? list.map(it => {
-    const left = debtLeft(it), age = daysBetween(it.sold_day, today());
-    const tel = (it.customer_phone || '').replace(/[^\d+]/g, '');
-    return `<div class="op" style="flex-wrap:wrap"><span class="ic">🤝</span><span class="b">
-      <div class="n">${esc(it.customer || 'Бе ном')}${age > 30 ? `<span class="tag r">${age} рӯз</span>` : ''}</div>
-      <div class="d">${esc(it.model)} · ${dayLabel(it.sold_day)} · аз ${fmt(it.sell_price)}</div></span>
-      <span class="a neg">${fmt(left)}</span>
-      <div style="display:flex;gap:6px;width:100%;margin-top:8px">
-        ${tel ? `<a class="btn sm line" href="tel:${esc(tel)}">📞 Занг</a><a class="btn sm line" href="https://wa.me/${esc(tel.replace('+',''))}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
-        <button class="btn sm gold" style="margin-left:auto" data-debt="${it.id}">Пул гирифт</button>
-      </div></div>`;
-  }).join('') : `<div class="empty">Қарздор нест 👍</div>`;
-  h += `</div>`;
-  return h;
-}
-
-/* =====================================================================
-   VIEW: ВИТРИНА (суратҳо)
+   ВИТРИНА
    ===================================================================== */
 function viewPhotos(){
-  const t = today();
-  const todays = S.photos.filter(p => p.day === t);
+  const todays = S.photos.filter(p => p.day === today());
   let h = `<div class="card" style="text-align:center">
     <div style="font-size:40px">📷</div>
     <h3 style="justify-content:center">Сурати витрина</h3>
@@ -687,21 +714,20 @@ function viewPhotos(){
     ${todays.length ? `<div class="banner" style="justify-content:center">✅ Имрӯз ${todays.length} сурат гирифта шуд</div>` : ''}
     <button class="btn gold" data-a="photo">📸 Сурат гирифтан</button>
   </div>`;
-  h += photoGallery(S.photos.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 60));
-  return h;
+  return h + photoGallery(S.photos.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 60));
 }
 function photoGallery(ps){
   if(!ps.length) return `<div class="card"><div class="empty">Ҳанӯз сурат нест</div></div>`;
   const byDay = {};
   ps.forEach(p => (byDay[p.day] = byDay[p.day] || []).push(p));
   return Object.keys(byDay).sort().reverse().map(d => `<div class="card"><h3>${dayLabel(d)} <span class="muted small">${byDay[d].length}</span></h3><div class="gal">
-    ${byDay[d].map(p => `<button data-photo="${p.id}">${S.urls[p.path] ? `<img loading="lazy" src="${esc(S.urls[p.path])}" alt="">` : ''}<span class="cap">${timeOf(p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}</span></button>`).join('')}
+    ${byDay[d].map(p => `<button data-photo="${p.id}">${S.urls[p.path] ? `<img loading="lazy" src="${esc(S.urls[p.path])}" alt="">` : ''}<span class="cap">${timeOf(p.created_at)}</span></button>`).join('')}
   </div></div>`).join('');
 }
 async function loadPhotoUrls(){
   const need = S.photos.map(p => p.path).filter(p => !S.urls[p]);
   if(!need.length) return;
-  try{ Object.assign(S.urls, await DB.photoUrls(need.slice(0, 200))); if(S.tab === 'photos' || S.tab === 'cabinet') { const y = scrollY; renderMain(); scrollTo(0, y); } }catch(e){}
+  try{ Object.assign(S.urls, await DB.photoUrls(need.slice(0, 200))); if(S.tab === 'photos' || S.tab === 'cabinet'){ const y = scrollY; renderMain(); scrollTo(0, y); } }catch(e){}
 }
 async function compressImage(file, max = 1600, q = 0.8){
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
@@ -722,27 +748,26 @@ $('camInput').onchange = async e => {
 };
 
 /* =====================================================================
-   VIEW: КАБИНЕТ (танҳо соҳиб)
+   КАБИНЕТ (танҳо соҳиб)
    ===================================================================== */
 function monthDays(m){ const [y, mo] = m.split('-').map(Number); const n = new Date(Date.UTC(y, mo, 0)).getUTCDate(); return Array.from({length: n}, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`); }
 function addMonths(m, k){ const [y, mo] = m.split('-').map(Number); const t = new Date(Date.UTC(y, mo - 1 + k, 1)); return t.toISOString().slice(0, 7); }
-function firstDay(){ // рӯзи аввали кори барнома
+function firstDay(){
   const ds = [...S.items.map(i => i.bought_day), ...S.cash.map(c => c.day), ...S.days.map(d => d.day)].filter(Boolean).sort();
   return ds[0] || today();
 }
 function monthStats(m){
-  const t = today();
+  const t = today(), f = firstDay();
   const days = monthDays(m).filter(d => d <= t);
   const rows = days.map(d => ({ d, ...dayStats(d) }));
   const tot = k => rows.reduce((a, r) => a + r[k], 0);
   const last = days.length ? days[days.length - 1] : `${m}-01`;
-  const end = dayStats(last);
   const sales = rows.flatMap(r => r.sales);
   return { rows, profit: tot('profit'), loss: tot('loss'), expense: tot('expense'), net: tot('net'), revenue: tot('revenue'),
-    buyTotal: tot('buyTotal'), toOwner: tot('toOwner'), debtGiven: tot('debtGiven'), debtBack: tot('debtBack'),
-    salesN: sales.length, sales, stockValue: end.stockValue, stockCount: end.stockCount, cashEnd: end.cashEnd,
+    buyTotal: tot('buyTotal'), buyN: rows.reduce((a, r) => a + r.buys.length, 0), taken: tot('taken'),
+    salesN: sales.length, sales, m: moneyAt(last),
     shortage: rows.filter(r => r.diff !== null && r.diff < -0.009).reduce((a, r) => a + r.diff, 0),
-    notClosed: rows.filter(r => !r.closed && r.d < t && r.d >= firstDay()).length, noPhoto: rows.filter(r => !r.photos.length && r.d < t && r.d >= firstDay()).length };
+    notClosed: rows.filter(r => !r.closed && r.d < t && r.d >= f).length, noPhoto: rows.filter(r => !r.photos.length && r.d < t && r.d >= f).length };
 }
 function viewCabinet(){
   const m = S.month, ms = monthStats(m), prev = monthStats(addMonths(m, -1));
@@ -751,32 +776,30 @@ function viewCabinet(){
     <button class="btn sm line" data-m="-1">‹</button><div style="flex:1;text-align:center;font-weight:700;font-size:17px">${monthLabel(m)}</div>
     <button class="btn sm line" data-m="1" ${m >= today().slice(0,7) ? 'disabled' : ''}>›</button></div>`;
   if(ms.shortage < 0 || ms.notClosed || ms.noPhoto)
-    h += `<div class="banner r"><span style="font-size:20px">⚠️</span><div>${ms.shortage < 0 ? `Камбуди касса: <b>${fmt(-ms.shortage)}</b><br>` : ''}${ms.notClosed ? `${ms.notClosed} рӯз пӯшида нашуд<br>` : ''}${ms.noPhoto ? `${ms.noPhoto} рӯз бе сурати витрина` : ''}</div></div>`;
+    h += `<div class="banner r"><span style="font-size:20px">⚠️</span><div>${ms.shortage < 0 ? `Камбуди пул: <b>${fmt(-ms.shortage)}</b><br>` : ''}${ms.notClosed ? `${ms.notClosed} рӯз пӯшида нашуд<br>` : ''}${ms.noPhoto ? `${ms.noPhoto} рӯз бе сурати витрина` : ''}</div></div>`;
   h += `<div class="stats">
-    <div class="stat big"><div class="l">Фоидаи соф дар моҳ</div><div class="v">${fmtS(ms.net)}</div><div class="s">${cmp(ms.net, prev.net)}</div></div>
-    <div class="stat"><div class="l">Фоида</div><div class="v pos">${fmt(ms.profit)}</div></div>
+    <div class="stat big"><div class="l">Фоидаи моҳ (пас аз хароҷот)</div><div class="v">${fmtS(ms.net)}</div><div class="s">${cmp(ms.net, prev.net)}</div></div>
+    <div class="stat"><div class="l">📥 Харид</div><div class="v">${fmt(ms.buyTotal)}</div><div class="s">${ms.buyN} дона</div></div>
+    <div class="stat"><div class="l">💰 Фурӯш</div><div class="v">${fmt(ms.revenue)}</div><div class="s">${ms.salesN} дона</div></div>
+    <div class="stat"><div class="l">Фоида аз фурӯш</div><div class="v pos">${fmt(ms.profit)}</div><div class="s">миёна ${fmt(ms.salesN ? (ms.profit - ms.loss) / ms.salesN : 0)} аз 1 дона</div></div>
     <div class="stat"><div class="l">Зарар</div><div class="v ${ms.loss ? 'neg' : ''}">${fmt(ms.loss)}</div></div>
     <div class="stat"><div class="l">Хароҷот</div><div class="v ${ms.expense ? 'neg' : ''}">${fmt(ms.expense)}</div></div>
-    <div class="stat"><div class="l">Фурӯш (гардиш)</div><div class="v">${fmt(ms.revenue)}</div><div class="s">${ms.salesN} дона · миёна фоида ${fmt(ms.salesN ? (ms.profit - ms.loss) / ms.salesN : 0)}</div></div>
-    <div class="stat"><div class="l">Харид</div><div class="v">${fmt(ms.buyTotal)}</div></div>
-    <div class="stat"><div class="l">Ба соҳиб фиристода</div><div class="v">${fmt(ms.toOwner)}</div></div>
-    <div class="stat"><div class="l">Суми бор (охири моҳ)</div><div class="v">${fmt(ms.stockValue)}</div><div class="s">${ms.stockCount} дона</div></div>
-    <div class="stat"><div class="l">Суми касса (охири моҳ)</div><div class="v">${fmt(ms.cashEnd)}</div></div>
+    <div class="stat"><div class="l">🏦 Фоида гирифта шуд</div><div class="v">${fmt(ms.taken)}</div></div>
   </div>`;
+  h += moneyCard(ms.m, m === today().slice(0, 7) ? '💼 Пул ҳозир' : '💼 Пул дар охири моҳ');
+  h += `<div class="row2" style="margin-bottom:12px"><button class="btn gold" data-a="to_owner">🏦 Фоида гирифтан</button><button class="btn line" data-a="cash_in">💼 Сармоя илова</button></div>`;
 
-  // Ҷадвали рӯзҳо
   h += `<div class="card"><h3>Рӯз ба рӯз <button class="btn sm line" data-a="csv">⬇ Excel</button></h3><div class="tbl"><table>
-    <thead><tr><th>Рӯз</th><th>Фурӯш</th><th>Фоида</th><th>Зарар</th><th>Харҷ</th><th>Соф</th><th>Касса</th><th>📷</th></tr></thead><tbody>`;
+    <thead><tr><th>Рӯз</th><th>Харид</th><th>Фурӯш</th><th>Фоида</th><th>Харҷ</th><th>Соф</th><th>Пул</th><th>📷</th></tr></thead><tbody>`;
   h += ms.rows.slice().reverse().map(r => `<tr class="click" data-day="${r.d}">
-    <td>${+r.d.slice(8)}</td><td>${r.sales.length || ''}</td><td class="pos">${r.profit ? Math.round(r.profit) : ''}</td>
-    <td class="neg">${r.loss ? Math.round(r.loss) : ''}</td><td class="neg">${r.expense ? Math.round(r.expense) : ''}</td>
+    <td>${+r.d.slice(8)}</td><td>${r.buyTotal ? Math.round(r.buyTotal) : ''}</td><td>${r.revenue ? Math.round(r.revenue) : ''}</td>
+    <td class="${cls(r.profit - r.loss)}">${r.profit || r.loss ? Math.round(r.profit - r.loss) : ''}</td><td class="neg">${r.expense ? Math.round(r.expense) : ''}</td>
     <td class="${cls(r.net)}"><b>${r.net ? Math.round(r.net) : '0'}</b></td>
     <td>${r.closed ? (Math.abs(r.diff) < 0.01 ? '✓' : `<span class="${cls(r.diff)}">${r.diff > 0 ? '+' : ''}${Math.round(r.diff)}</span>`) : '<span class="muted">—</span>'}</td>
     <td>${r.photos.length ? '✓' : '<span class="muted">—</span>'}</td></tr>`).join('');
-  h += `</tbody><tfoot><tr><td>Ҳамагӣ</td><td>${ms.salesN}</td><td class="pos">${Math.round(ms.profit)}</td><td class="neg">${Math.round(ms.loss)}</td><td class="neg">${Math.round(ms.expense)}</td><td class="${cls(ms.net)}">${Math.round(ms.net)}</td><td></td><td></td></tr></tfoot></table></div>
+  h += `</tbody><tfoot><tr><td>Ҳамагӣ</td><td>${Math.round(ms.buyTotal)}</td><td>${Math.round(ms.revenue)}</td><td>${Math.round(ms.profit - ms.loss)}</td><td class="neg">${Math.round(ms.expense)}</td><td class="${cls(ms.net)}">${Math.round(ms.net)}</td><td></td><td></td></tr></tfoot></table></div>
     <div class="small muted" style="margin-top:6px">Рӯзро пахш кунед — ҳамаи амалиёти он рӯз кушода мешавад.</div></div>`;
 
-  // Моделҳои беҳтарин
   const byModel = {};
   ms.sales.forEach(it => { const k = it.model.trim(); byModel[k] = byModel[k] || { n: 0, p: 0 }; byModel[k].n++; byModel[k].p += profitOf(it); });
   const top = Object.entries(byModel).sort((a, b) => b[1].p - a[1].p).slice(0, 8);
@@ -784,34 +807,28 @@ function viewCabinet(){
     const mx = Math.max(...top.map(t => Math.abs(t[1].p)), 1);
     h += `<div class="card"><h3>🏆 Моделҳои сердаромад</h3>${top.map(([k, v]) => `<div style="margin-bottom:9px"><div class="kv" style="border:0;padding:0"><span>${esc(k)} <span class="muted small">× ${v.n}</span></span><b class="${cls(v.p)}">${fmtS(v.p)}</b></div><div class="bar"><i style="width:${Math.max(3, Math.abs(v.p) / mx * 100)}%;${v.p < 0 ? 'background:var(--red)' : ''}"></i></div></div>`).join('')}</div>`;
   }
-
-  // Хароҷот аз рӯи намуд
   const ex = {};
   ms.rows.forEach(r => r.cash.filter(c => c.kind === 'expense').forEach(c => { const k = (c.note || 'Дигар').trim(); ex[k] = (ex[k] || 0) + num(c.amount); }));
   const exl = Object.entries(ex).sort((a, b) => b[1] - a[1]);
   if(exl.length) h += `<div class="card"><h3>💸 Хароҷот</h3>${exl.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b class="neg">${fmt(v)}</b></div>`).join('')}</div>`;
 
-  // IMEI
-  h += `<div class="card"><h3>🔎 Ҷустуҷӯи IMEI / модел / харидор</h3><input class="search" id="imeiQ" placeholder="IMEI, модел ё номи харидор" value="${esc(S.imeiQ)}" style="margin:0"><div id="imeiRes">${imeiResults()}</div></div>`;
-
-  // Суратҳо ва таърих
+  h += `<div class="card"><h3>🔎 Ҷустуҷӯ: IMEI, модел, харидор</h3><input class="search" id="imeiQ" placeholder="масалан 3567… ё iphone 15" value="${esc(S.imeiQ)}" style="margin:0"><div id="imeiRes">${imeiResults()}</div></div>`;
   h += `<div class="card"><h3>📷 Витрина — 7 рӯзи охир</h3></div>`;
   const wk = addDays(today(), -6);
   h += photoGallery(S.photos.filter(p => p.day >= wk).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
   h += `<div class="card"><h3>🕵️ Таърихи тағйиротҳо</h3><p class="small muted" style="margin-bottom:10px">Ҳар тағйир, нест кардан ва бекор кардани фурӯш дар ин ҷо навишта мешавад.</p><button class="btn line" data-a="log">Нишон додан</button><div id="logBox"></div></div>`;
-  h += `<div class="card"><h3>👥 Кормандон</h3>${S.staff.map(s => `<div class="kv"><span>${esc(s.name)}</span><span class="muted small">${s.role === 'owner' ? 'соҳиб' : 'фурӯшанда'}</span></div>`).join('')}</div>`;
   return h;
 }
 function imeiResults(){
-  const q = S.imeiQ.trim().toLowerCase(); if(q.length < 3) return '';
-  const r = S.items.filter(it => (it.model + ' ' + (it.imei || '') + ' ' + (it.customer || '') + ' ' + (it.customer_phone || '')).toLowerCase().includes(q)).slice(0, 30);
+  const q = normQ(S.imeiQ); if(!q.length || S.imeiQ.trim().length < 2) return '';
+  const r = S.items.filter(it => { const hay = (it.model + ' ' + (it.imei || '') + ' ' + (it.customer || '') + ' ' + (it.customer_phone || '')).toLowerCase(); return q.every(x => hay.includes(x)); }).slice(0, 30);
   if(!r.length) return `<div class="empty">Ёфт нашуд</div>`;
   return r.map(it => `<button class="op ${it.deleted ? 'del' : ''}" data-open="item:${it.id}:${it.sold ? 'sale' : 'stock'}"><span class="ic">📱</span><span class="b">
-    <div class="n">${esc(it.model)}</div><div class="d">${it.imei ? esc(it.imei) + ' · ' : ''}харид ${dayLabel(it.bought_day)}${it.sold ? ' · фурӯш ' + dayLabel(it.sold_day) + (it.customer ? ' · ' + esc(it.customer) : '') : ' · дар анбор'}</div></span>
-    <span class="a">${it.sold ? fmt(it.sell_price) : fmt(it.buy_price)}</span></button>`).join('');
+    <div class="n">${esc(it.model)}</div><div class="d">${it.imei ? esc(it.imei) + ' · ' : ''}харид ${dayLabel(it.bought_day)}${it.sold ? ' · фурӯш ' + dayLabel(it.sold_day) : ' · дар анбор'}</div></span>
+    <span class="a">${it.sold ? `<span class="${cls(profitOf(it))}">${fmtS(profitOf(it))}</span>` : fmt(it.buy_price)}</span></button>`).join('');
 }
 const ACT = { edit: 'иваз кард', delete: 'нест кард', restore: 'баргардонд', sell: 'фурӯхт', unsell: 'фурӯшро бекор кард', purge: 'пурра нест кард' };
-const FIELD = { model:'Модел', imei:'IMEI', buy_price:'Нархи харид', bought_day:'Рӯзи харид', supplier:'Аз кӣ', buy_payment:'Пардохти харид', sell_price:'Нархи фурӯш', sold_day:'Рӯзи фурӯш', payment:'Пардохт', paid:'Пардохт шуд', customer:'Харидор', customer_phone:'Телефон', amount:'Маблағ', note:'Эзоҳ', sale_note:'Эзоҳ', day:'Рӯз', kind:'Намуд', cash_counted:'Шумурда шуд' };
+const FIELD = { model:'Модел', imei:'IMEI', buy_price:'Нархи харид', bought_day:'Рӯзи харид', supplier:'Аз кӣ', sell_price:'Нархи фурӯш', sold_day:'Рӯзи фурӯш', customer:'Харидор', customer_phone:'Телефон', amount:'Маблағ', note:'Эзоҳ', sale_note:'Эзоҳ', day:'Рӯз', cash_counted:'Шумурда шуд' };
 async function showLog(){
   const box = $('logBox'); box.innerHTML = '<div class="empty">...</div>';
   try{
@@ -820,7 +837,7 @@ async function showLog(){
     box.innerHTML = rows.map(r => {
       const o = r.old_row || {}, n = r.new_row || {};
       const diffs = r.action === 'edit' ? Object.keys(FIELD).filter(k => k in o && String(o[k] ?? '') !== String(n[k] ?? '')).map(k => `${FIELD[k]}: <s>${esc(o[k] ?? '—')}</s> → <b>${esc(n[k] ?? '—')}</b>`) : [];
-      const what = o.model || (o.kind ? (KIND[o.kind] || [,''])[1] + ' ' + fmt(o.amount) : '') || (r.tbl === 'days' ? 'Касса ' + o.day : '');
+      const what = o.model || (o.kind ? (KIND[o.kind] || [,''])[1] + ' ' + fmt(o.amount) : '') || (r.tbl === 'days' ? 'Пули рӯзи ' + o.day : '');
       return `<div class="op" style="display:block"><div class="n">${esc(staffName(r.changed_by))} ${ACT[r.action] || r.action}: ${esc(what)}</div>
         <div class="d">${dateTimeOf(r.changed_at)}</div>${diffs.length ? `<div class="small" style="margin-top:4px">${diffs.join('<br>')}</div>` : ''}</div>`;
     }).join('');
@@ -829,17 +846,17 @@ async function showLog(){
 function exportCSV(){
   const m = S.month, ms = monthStats(m);
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const lines = [['Рӯз','Фурӯш (дона)','Гардиш','Фоида','Зарар','Хароҷот','Фоидаи соф','Харид','Ба соҳиб','Касса (бояд)','Касса (шумурда)','Фарқ'].map(q).join(';')];
-  ms.rows.forEach(r => lines.push([r.d, r.sales.length, r.revenue, r.profit, r.loss, r.expense, r.net, r.buyTotal, r.toOwner, Math.round(r.cashEnd), r.closed ? r.closed.cash_counted : '', r.diff ?? ''].map(q).join(';')));
+  const lines = [['Рӯз','Харид','Фурӯш','Фоида','Зарар','Хароҷот','Фоидаи соф','Фоида гирифта шуд','Дар қуттӣ (бояд)','Шумурда шуд','Фарқ'].map(q).join(';')];
+  ms.rows.forEach(r => lines.push([r.d, r.buyTotal, r.revenue, r.profit, r.loss, r.expense, r.net, r.taken, Math.round(r.m.drawer), r.closed ? r.closed.cash_counted : '', r.diff ?? ''].map(q).join(';')));
   lines.push(''); lines.push(['Фурӯшҳо'].map(q).join(';'));
-  lines.push(['Рӯз','Модел','IMEI','Нархи харид','Нархи фурӯш','Фоида','Пардохт','Харидор','Телефон'].map(q).join(';'));
-  ms.sales.forEach(it => lines.push([it.sold_day, it.model, it.imei, it.buy_price, it.sell_price, profitOf(it), PAY[it.payment], it.customer, it.customer_phone].map(q).join(';')));
+  lines.push(['Рӯз','Модел','IMEI','Нархи харид','Нархи фурӯш','Фоида','Харидор','Телефон'].map(q).join(';'));
+  ms.sales.forEach(it => lines.push([it.sold_day, it.model, it.imei, it.buy_price, it.sell_price, profitOf(it), it.customer, it.customer_phone].map(q).join(';')));
   const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `hisob-${m}.csv`; a.click();
 }
 
 /* =====================================================================
-   SHEETS (формаҳо)
+   ФОРМАҲО
    ===================================================================== */
 function openSheet(title, body){
   $('sheet').oninput = null; $('sheet').onchange = null;
@@ -848,154 +865,151 @@ function openSheet(title, body){
 }
 function closeSheet(){ $('sheetWrap').classList.add('hidden'); document.body.style.overflow = ''; }
 $('sheetWrap').addEventListener('click', e => { if(e.target.id === 'sheetWrap' || e.target.closest('[data-close]')) closeSheet(); });
-const field = (id, label, attrs = '', val = '') => `<div class="f"><label for="${id}">${label}</label><input id="${id}" value="${esc(val)}" ${attrs}></div>`;
+const field = (id, label, attrs = '', val = '') => `<div class="f"><label for="${id}">${label}</label><input id="${id}" value="${esc(val ?? '')}" ${attrs}></div>`;
 const money = (id, label, val = '') => field(id, label, 'inputmode="decimal" autocomplete="off" placeholder="0"', val === '' || val == null ? '' : val);
-const seg = (name, opts, val) => `<div class="seg" data-seg="${name}">${opts.map(([k, l]) => `<button type="button" data-v="${k}" class="${k === val ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-const segVal = name => { const b = document.querySelector(`[data-seg="${name}"] .on`); return b ? b.dataset.v : null; };
-document.addEventListener('click', e => {
-  const b = e.target.closest('[data-seg] button'); if(!b) return;
-  b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-  b.parentElement.dispatchEvent(new Event('change', { bubbles: true }));
-});
 const v = id => ($(id) ? $(id).value.trim() : '');
 function fail(msg){ $('fErr').textContent = msg; return false; }
 async function run(btn, fn){
   btn.disabled = true;
   try{ await fn(); closeSheet(); await refresh(true); renderMain(); }
-  catch(e){ $('fErr').textContent = errMsg(e); }
+  catch(e){ const el = $('fErr'); if(el) el.textContent = errMsg(e); else toast(errMsg(e), 4000); }
   finally{ btn.disabled = false; }
 }
-const modelList = () => [...new Set(S.items.map(i => i.model.trim()))].slice(-300).map(m => `<option value="${esc(m)}">`).join('');
 const supplierList = () => [...new Set(S.items.map(i => (i.supplier || '').trim()).filter(Boolean))].map(m => `<option value="${esc(m)}">`).join('');
+const workDay = () => S.tab === 'today' ? S.day : today();
 
 /* ---- Харид ---- */
 function sheetBuy(it){
   const edit = !!it; it = it || {};
-  openSheet(edit ? 'Тағйири харид' : '📥 Харид', `
-    ${field('bModel', 'Модел *', 'list="dlModels" placeholder="масалан: iPhone 13 128GB сиёҳ" autocomplete="off"', it.model)}
-    <datalist id="dlModels">${modelList()}</datalist>
+  openSheet(edit ? '✏️ Тағйири харид' : '📥 Харид', `
+    <div class="f"><label for="bModel">Номи телефон *</label>
+      <input id="bModel" value="${esc(it.model || '')}" placeholder="масалан: i 15 pro, айфон, сам s24, redmi" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="ac" id="bAc"></div>
+      <div class="chips" id="bMem">${STORAGE.map(x => `<button type="button" data-mem="${x}">${x}</button>`).join('')}</div>
+    </div>
+    ${money('bPrice', 'Бо чанд харидед? *', it.buy_price)}
     ${field('bImei', 'IMEI (агар бошад)', 'inputmode="numeric" autocomplete="off"', it.imei)}
-    ${money('bPrice', 'Нархи харид (як дона) *', it.buy_price)}
-    ${edit ? '' : field('bQty', 'Шумора', 'inputmode="numeric" value="1"', '1')}
-    ${field('bSup', 'Аз кӣ харида шуд', 'list="dlSup" autocomplete="off"', it.supplier)}
+    ${field('bSup', 'Аз кӣ харидед', 'list="dlSup" autocomplete="off"', it.supplier)}
     <datalist id="dlSup">${supplierList()}</datalist>
-    <div class="f"><label>Пардохт</label>${seg('bPay', [['cash','Нақд аз касса'],['card','Карт'],['none','Пул нарафт']], it.buy_payment || 'cash')}</div>
-    ${field('bNote', 'Эзоҳ (ранг, ҳолат, хотира…)', '', it.note)}
+    ${edit ? '' : field('bQty', 'Шумора', 'inputmode="numeric"', '1')}
+    ${field('bNote', 'Эзоҳ (ранг, ҳолат…)', '', it.note)}
     <div class="err" id="fErr"></div>
-    <button class="btn gold" id="fOk">${edit ? 'Захира' : 'Ба анбор илова кардан'}</button>
+    <button class="btn gold" id="fOk">${edit ? 'Захира' : '✓ Харид сабт шавад'}</button>
     ${edit ? delButtons('item', it) : ''}
   `);
+  const inp = $('bModel'), ac = $('bAc');
+  const drawAc = () => {
+    const q = inp.value.trim(); const r = q ? suggest(q) : [];
+    ac.innerHTML = r.filter(m => m.toLowerCase() !== q.toLowerCase()).map(m => `<button type="button" data-ac="${esc(m)}">${esc(m)}</button>`).join('');
+  };
+  inp.oninput = drawAc;
+  inp.onfocus = drawAc;
+  ac.onclick = e => { const b = e.target.closest('[data-ac]'); if(!b) return; inp.value = b.dataset.ac + ' '; ac.innerHTML = ''; inp.focus(); };
+  $('bMem').onclick = e => {
+    const b = e.target.closest('[data-mem]'); if(!b) return;
+    let val = inp.value.replace(/\s*\b(64|128|256|512)\s*gb\b|\s*\b1\s*tb\b/ig, '').trim();
+    inp.value = val + ' ' + b.dataset.mem; ac.innerHTML = '';
+  };
   $('fOk').onclick = () => {
-    const model = v('bModel'), price = num(v('bPrice')), qty = Math.max(1, Math.min(50, parseInt(v('bQty') || '1', 10) || 1));
-    if(!model) return fail('Моделро нависед');
+    const model = inp.value.replace(/\s+/g, ' ').trim(), price = num(v('bPrice')), qty = Math.max(1, Math.min(50, parseInt(v('bQty') || '1', 10) || 1));
+    if(!model) return fail('Номи телефонро нависед');
     if(price <= 0) return fail('Нархи харидро нависед');
     const imei = v('bImei');
-    if(imei && S.items.some(x => alive(x) && x.imei === imei && x.id !== it.id)) { if(!confirm('Ин IMEI аллакай ҳаст. Боз ҳам сабт кунам?')) return; }
-    const row = { model, imei: imei || null, buy_price: price, supplier: v('bSup') || null, buy_payment: segVal('bPay'), note: v('bNote') || null };
+    if(imei && S.items.some(x => alive(x) && x.imei === imei && x.id !== it.id) && !confirm('Ин IMEI аллакай ҳаст. Боз ҳам сабт кунам?')) return;
+    const row = { model, imei: imei || null, buy_price: price, supplier: v('bSup') || null, buy_payment: 'cash', note: v('bNote') || null };
     run($('fOk'), async () => {
       if(edit) await DB.update('shop_items', it.id, row);
-      else await DB.insert('shop_items', Array.from({length: qty}, () => ({ ...row, bought_day: S.tab === 'today' ? S.day : today() })));
-      toast(edit ? 'Захира шуд' : `✅ ${qty > 1 ? qty + ' дона ' : ''}ба анбор илова шуд`);
+      else await DB.insert('shop_items', Array.from({length: qty}, () => ({ ...row, bought_day: workDay() })));
+      toast(edit ? 'Захира шуд' : `✅ Харид сабт шуд${qty > 1 ? ' (' + qty + ' дона)' : ''}`);
     });
   };
 }
 
 /* ---- Фурӯш ---- */
 function sheetSale(preItem, editItem){
-  const it0 = editItem || {};
   let chosen = editItem || preItem || null;
-  let quick = false;
   const stock = () => S.items.filter(x => alive(x) && !x.sold);
-  openSheet(editItem ? 'Тағйири фурӯш' : '💰 Фурӯш', `
-    <div id="sPickWrap">
-      ${editItem ? '' : `<div class="f"><label>Аз анбор интихоб кунед</label>${seg('sMode', [['stock','Аз анбор'],['quick','Бе анбор (аксессуар…)']], 'stock')}</div>`}
-      <div id="sStock"></div>
-      <div id="sQuick" class="hidden">
-        ${field('sModel', 'Чӣ фурӯхта шуд *', 'list="dlModels" placeholder="масалан: Чехол, адаптер" autocomplete="off"')}
-        <datalist id="dlModels">${modelList()}</datalist>
-        ${money('sBuy', 'Нархи харид (арзиши худ)')}
-      </div>
-    </div>
-    ${money('sPrice', 'Нархи фурӯш *', it0.sell_price)}
-    <div class="profit-live" id="sProfit">Фоида: —</div>
-    <div class="f"><label>Пардохт</label>${seg('sPay', [['cash','Нақд'],['card','Карт'],['debt','Насия']], it0.payment || 'cash')}</div>
-    <div id="sDebt" class="${it0.payment === 'debt' ? '' : 'hidden'}">${money('sPaid', 'Ҳозир чанд пардохт кард', it0.paid || '')}</div>
-    ${field('sCust', 'Номи харидор <span id="sReq"></span>', 'autocomplete="off"', it0.customer)}
-    ${field('sPhone', 'Телефони харидор', 'inputmode="tel" autocomplete="off" placeholder="+992…"', it0.customer_phone)}
-    ${field('sNote', 'Эзоҳ', '', it0.sale_note)}
+  if(!editItem && !stock().length){
+    openSheet('💰 Фурӯш', `<div class="empty" style="padding:10px 0 16px">Дар анбор мол нест.<br>Аввал харидро нависед.</div><button class="btn gold" id="goBuy">📥 Харид</button>`);
+    $('goBuy').onclick = () => sheetBuy();
+    return;
+  }
+  const it0 = editItem || {};
+  openSheet(editItem ? '✏️ Тағйири фурӯш' : '💰 Фурӯш', `
+    <div id="sStock"></div>
+    ${money('sPrice', 'Бо чанд фурӯхтед? *', it0.sell_price)}
+    <div class="calc" id="sCalc"></div>
+    <details ${it0.customer ? 'open' : ''}><summary class="small muted" style="margin-bottom:10px">+ Номи харидор (агар хоҳед)</summary>
+      ${field('sCust', 'Номи харидор', 'autocomplete="off"', it0.customer)}
+      ${field('sPhone', 'Телефони харидор', 'inputmode="tel" autocomplete="off" placeholder="+992…"', it0.customer_phone)}
+    </details>
     <div class="err" id="fErr"></div>
-    <button class="btn gold" id="fOk">${editItem ? 'Захира' : 'Фурӯхта шуд ✓'}</button>
+    <button class="btn gold" id="fOk">${editItem ? 'Захира' : '✓ Фурӯхта шуд'}</button>
     ${editItem ? `<button class="btn line" id="fUnsell" style="margin-top:8px">↩ Бекор кардани фурӯш (ба анбор)</button>` : ''}
   `);
   const drawStock = () => {
-    const box = $('sStock'); if(!box) return;
+    const box = $('sStock');
     if(chosen){
-      box.innerHTML = `<div class="chosen f"><div><b>${esc(chosen.model)}</b><div class="small muted">${chosen.imei ? 'IMEI ' + esc(chosen.imei) + ' · ' : ''}харид ${fmt(chosen.buy_price)}</div></div>${editItem ? '' : '<button class="btn sm line" id="sChange">Иваз</button>'}</div>`;
+      box.innerHTML = `<div class="chosen f"><div><b>${esc(chosen.model)}</b><div class="small muted">${chosen.imei ? 'IMEI ' + esc(chosen.imei) + ' · ' : ''}харида шуд бо <b>${fmt(chosen.buy_price)}</b></div></div>${editItem ? '' : '<button class="btn sm line" id="sChange">Иваз</button>'}</div>`;
       if($('sChange')) $('sChange').onclick = () => { chosen = null; drawStock(); upd(); };
     } else {
-      box.innerHTML = `<input class="search" id="sQ" placeholder="🔍 Модел ё IMEI" autocomplete="off"><div class="pick f" id="sList"></div>`;
-      const list = () => { const q = $('sQ').value.trim().toLowerCase();
-        const r = stock().filter(x => !q || (x.model + ' ' + (x.imei || '')).toLowerCase().includes(q)).slice(0, 40);
+      box.innerHTML = `<div class="f"><label>Кадом телефон?</label><input class="search" id="sQ" placeholder="🔍 Ном ё IMEI" autocomplete="off"><div class="pick" id="sList"></div></div>`;
+      const list = () => { const q = normQ($('sQ').value);
+        const r = stock().filter(x => { const hay = (x.model + ' ' + (x.imei || '')).toLowerCase(); return !q.length || q.every(t => hay.includes(t)); }).slice(0, 40);
         $('sList').innerHTML = r.length ? r.map(x => `<button type="button" data-pick="${x.id}"><span><b>${esc(x.model)}</b><br><span class="small muted">${x.imei ? esc(x.imei) : dayLabel(x.bought_day)}</span></span><span>${fmt(x.buy_price)}</span></button>`).join('')
-          : `<div class="empty">Дар анбор нест. «Бе анбор»-ро интихоб кунед ё аввал харидро сабт кунед.</div>`; };
+          : `<div class="empty">Ёфт нашуд</div>`; };
       $('sQ').oninput = list; list();
       $('sList').onclick = e => { const b = e.target.closest('[data-pick]'); if(!b) return; chosen = S.items.find(x => x.id === b.dataset.pick); drawStock(); upd(); $('sPrice').focus(); };
     }
   };
   const upd = () => {
-    const buy = quick ? num(v('sBuy')) : (chosen ? num(chosen.buy_price) : null);
-    const sell = num(v('sPrice'));
-    const el = $('sProfit');
-    if(buy === null || !sell){ el.textContent = 'Фоида: —'; el.className = 'profit-live'; return; }
-    const p = sell - buy; el.innerHTML = p >= 0 ? `Фоида: <span class="pos">+${fmt(p)}</span>` : `Зарар: <span class="neg">${fmt(p)}</span>`;
-    const debt = segVal('sPay') === 'debt';
-    $('sDebt').classList.toggle('hidden', !debt); $('sReq').textContent = debt ? '*' : '';
+    const el = $('sCalc'), sell = num(v('sPrice'));
+    if(!chosen){ el.innerHTML = ''; return; }
+    const buy = num(chosen.buy_price);
+    if(!sell){ el.innerHTML = `<div class="row"><span>Харид</span><b>${fmt(buy)}</b></div>`; return; }
+    const p = sell - buy;
+    el.innerHTML = `<div class="row"><span>Фурӯш</span><b>${fmt(sell)}</b></div>
+      <div class="row"><span>Харид</span><b>− ${fmt(buy)}</b></div>
+      <div class="row tot ${cls(p)}"><span>${p >= 0 ? 'Фоида' : 'Зарар'}</span><b>${fmtS(p)}</b></div>`;
   };
   drawStock(); upd();
-  $('sheet').oninput = upd; $('sheet').onchange = e => {
-    if(e.target.closest('[data-seg="sMode"]')){ quick = segVal('sMode') === 'quick'; $('sStock').classList.toggle('hidden', quick); $('sQuick').classList.toggle('hidden', !quick); }
-    upd();
-  };
+  $('sPrice').oninput = upd;
   $('fOk').onclick = () => {
-    const sell = num(v('sPrice')), pay = segVal('sPay'), paid = pay === 'debt' ? num(v('sPaid')) : 0;
-    if(!quick && !chosen) return fail('Молро аз анбор интихоб кунед');
-    if(quick && !v('sModel')) return fail('Нависед чӣ фурӯхта шуд');
+    const sell = num(v('sPrice'));
+    if(!chosen) return fail('Телефонро аз рӯйхат интихоб кунед');
     if(sell <= 0) return fail('Нархи фурӯшро нависед');
-    if(pay === 'debt' && (!v('sCust') || !v('sPhone'))) return fail('Барои насия ном ва телефони харидор лозим');
-    if(paid > sell) return fail('Пардохт аз нарх зиёд аст');
-    const buy = quick ? num(v('sBuy')) : num(chosen.buy_price);
-    if(sell < buy && !confirm(`Аз нархи харид арзон: зарар ${fmt(buy - sell)}. Дуруст аст?`)) return;
-    const sale = { sold: true, sell_price: sell, payment: pay, paid, customer: v('sCust') || null, customer_phone: v('sPhone') || null, sale_note: v('sNote') || null };
+    const buy = num(chosen.buy_price);
+    if(sell < buy && !confirm(`Арзонтар аз харид: зарар ${fmt(buy - sell)}. Дуруст аст?`)) return;
+    const sale = { sold: true, sell_price: sell, payment: 'cash', paid: 0, customer: v('sCust') || null, customer_phone: v('sPhone') || null };
     run($('fOk'), async () => {
-      const day = editItem ? editItem.sold_day : (S.tab === 'today' ? S.day : today());
-      if(quick) await DB.insert('shop_items', [{ model: v('sModel'), buy_price: buy, bought_day: day, buy_payment: 'none', quick: true, ...sale, sold_day: day }]);
-      else await DB.update('shop_items', chosen.id, { ...sale, sold_day: day });
-      toast(editItem ? 'Захира шуд' : '✅ Фурӯш сабт шуд');
+      await DB.update('shop_items', chosen.id, { ...sale, sold_day: editItem ? editItem.sold_day : workDay() });
+      toast(editItem ? 'Захира шуд' : `✅ Фурӯхта шуд · ${sell >= buy ? 'фоида' : 'зарар'} ${fmtS(sell - buy)}`);
     });
   };
   if($('fUnsell')) $('fUnsell').onclick = () => {
-    if(!confirm('Фурӯш бекор шавад ва мол ба анбор баргардад?')) return;
+    if(!confirm('Фурӯш бекор шавад ва телефон ба анбор баргардад?')) return;
     run($('fUnsell'), async () => {
-      if(isQuick(editItem)) await DB.update('shop_items', editItem.id, { deleted: true });
-      else await DB.update('shop_items', editItem.id, { sold: false, sell_price: null, sold_day: null, payment: null, paid: 0, customer: null, customer_phone: null, sale_note: null });
+      await DB.update('shop_items', editItem.id, { sold: false, sell_price: null, sold_day: null, payment: null, paid: 0, customer: null, customer_phone: null, sale_note: null });
       toast('Фурӯш бекор шуд');
     });
   };
 }
 
-/* ---- Пул: хароҷот / ба соҳиб / ворид / қарз ---- */
-const EXP_CHIPS = ['Иҷора', 'Барқ', 'Интернет', 'Хӯрок', 'Роҳкиро', 'Таъмир', 'Андоз', 'Маош'];
-function sheetCash(kind, c, debtItem){
+/* ---- Хароҷот / Фоида гирифтан / Сармоя ---- */
+const EXP_CHIPS = ['Иҷора', 'Барқ', 'Интернет', 'Хӯрок', 'Роҳкиро', 'Таъмир', 'Маош', 'Андоз'];
+function sheetCash(kind, c){
   const edit = !!c; c = c || {};
   kind = c.kind || kind;
-  const titles = { expense: '💸 Хароҷот', to_owner: '📤 Пул ба соҳиб', cash_in: '➕ Пули ворид', debt_paid: '🤝 Қарз баргашт' };
-  const item = debtItem || (c.item_id && S.items.find(x => x.id === c.item_id));
-  openSheet((edit ? 'Тағйир: ' : '') + titles[kind], `
-    ${item ? `<div class="chosen f"><div><b>${esc(item.customer || '')}</b><div class="small muted">${esc(item.model)} · боқӣ ${fmt(debtLeft(item))}</div></div></div>` : ''}
-    ${kind === 'expense' ? `<div class="f"><label for="cNote">Барои чӣ *</label><input id="cNote" value="${esc(c.note || '')}" autocomplete="off"><div class="chips">${EXP_CHIPS.map(x => `<button type="button" data-chip="${x}">${x}</button>`).join('')}</div></div>` : ''}
-    ${money('cAmt', 'Маблағ *', c.amount ?? (debtItem ? debtLeft(debtItem) : ''))}
-    <div class="f"><label>${kind === 'to_owner' ? 'Чӣ тавр фиристода шуд' : 'Пардохт'}</label>${seg('cPay', [['cash', kind === 'to_owner' ? 'Аз касса (нақд)' : 'Нақд'], ['card', 'Карт']], c.payment || 'cash')}</div>
-    ${kind !== 'expense' ? field('cNote', 'Эзоҳ', kind === 'cash_in' ? 'placeholder="масалан: пули аввали касса"' : '', c.note) : ''}
+  const titles = { expense: '💸 Хароҷот', to_owner: '🏦 Фоида гирифтан', cash_in: '💼 Сармоя илова', debt_paid: '🤝 Қарз' };
+  const m = moneyAt(today());
+  const hint = kind === 'expense' ? 'Хароҷот аз фоида кам мешавад.'
+    : kind === 'to_owner' ? `Фоидаи ҷамъшуда ҳозир: <b>${fmt(m.profit)}</b>. Касса (пули кор) дигар намешавад.`
+    : 'Ин пул ба касса (пули кор) илова мешавад.';
+  openSheet((edit ? '✏️ ' : '') + titles[kind], `
+    <p class="small muted" style="margin-bottom:12px">${hint}</p>
+    ${kind === 'expense' ? `<div class="f"><label for="cNote">Барои чӣ? *</label><input id="cNote" value="${esc(c.note || '')}" autocomplete="off"><div class="chips">${EXP_CHIPS.map(x => `<button type="button" data-chip="${x}">${x}</button>`).join('')}</div></div>` : ''}
+    ${money('cAmt', 'Чанд сомонӣ? *', edit ? c.amount : (kind === 'to_owner' && m.profit > 0 ? Math.round(m.profit * 100) / 100 : ''))}
+    ${kind !== 'expense' ? field('cNote', 'Эзоҳ', kind === 'cash_in' ? 'placeholder="масалан: сармояи аввал"' : 'placeholder="масалан: фоидаи моҳи ноябр"', c.note) : ''}
     <div class="err" id="fErr"></div>
     <button class="btn gold" id="fOk">Захира</button>
     ${edit ? delButtons('cash', c) : ''}
@@ -1005,11 +1019,11 @@ function sheetCash(kind, c, debtItem){
     const amount = num(v('cAmt'));
     if(amount <= 0) return fail('Маблағро нависед');
     if(kind === 'expense' && !v('cNote')) return fail('Нависед барои чӣ');
-    if(item && kind === 'debt_paid' && amount > debtLeft(item) + (edit ? num(c.amount) : 0) + 0.01) return fail('Аз қарзи боқимонда зиёд аст');
-    const row = { amount, payment: segVal('cPay'), note: v('cNote') || null };
+    if(kind === 'to_owner' && !edit && amount > m.profit + 0.01 && !confirm(`Ин аз фоидаи ҷамъшуда (${fmt(m.profit)}) зиёд аст. Боқимонда аз касса меравад. Дуруст аст?`)) return;
+    const row = { amount, payment: 'cash', note: v('cNote') || null };
     run($('fOk'), async () => {
       if(edit) await DB.update('shop_cash', c.id, row);
-      else await DB.insert('shop_cash', [{ ...row, kind, day: S.tab === 'today' ? S.day : today(), item_id: item ? item.id : null }]);
+      else await DB.insert('shop_cash', [{ ...row, kind, day: workDay() }]);
       toast('✅ Сабт шуд');
     });
   };
@@ -1022,33 +1036,35 @@ function delButtons(type, r){
 /* ---- Пӯшидани рӯз ---- */
 function sheetClose(){
   const s = dayStats(S.day), c = s.closed;
+  if(!canEditDay(c)) return toast('Рӯз пӯшида шудааст. Танҳо соҳиб иваз мекунад.');
   openSheet('🧮 Пӯшидани рӯз', `
-    <p class="muted small" style="margin-bottom:10px">${dayLabel(S.day)}. Пули нақди кассаро шумуред ва нависед.</p>
-    <div class="kv" style="margin-bottom:10px"><span>Бояд дар касса бошад</span><b>${fmt(s.cashEnd)}</b></div>
-    ${money('dCnt', 'Чанд пул шумурда шуд *', c ? c.cash_counted : '')}
+    <p class="muted small" style="margin-bottom:10px">${dayLabel(S.day)}. Ҳамаи пули қуттиро шумуред ва нависед.</p>
+    <div class="kv"><span>Касса (пули кор)</span><b>${fmt(s.m.kassa)}</b></div>
+    <div class="kv"><span>Фоида</span><b>${fmt(s.m.profit)}</b></div>
+    <div class="kv sum" style="margin-bottom:10px"><span>Бояд дар қуттӣ бошад</span><b>${fmt(s.m.drawer)}</b></div>
+    ${money('dCnt', 'Чанд пул шумурдед? *', c ? c.cash_counted : '')}
     <div class="profit-live" id="dDiff">—</div>
     ${field('dNote', 'Эзоҳ', 'placeholder="агар фарқ бошад, сабабашро нависед"', c ? c.note : '')}
     <div class="err" id="fErr"></div>
     <button class="btn gold" id="fOk">Захира</button>
   `);
-  const upd = () => { const raw = v('dCnt'); if(raw === ''){ $('dDiff').textContent = '—'; return; } const d = num(raw) - s.cashEnd;
+  const upd = () => { const raw = v('dCnt'); if(raw === ''){ $('dDiff').textContent = '—'; return; } const d = num(raw) - s.m.drawer;
     $('dDiff').innerHTML = Math.abs(d) < 0.01 ? '<span class="pos">✓ Дуруст</span>' : d < 0 ? `<span class="neg">Камбуд: ${fmt(-d)}</span>` : `<span class="pos">Зиёдатӣ: ${fmt(d)}</span>`; };
   $('dCnt').oninput = upd; upd();
   $('fOk').onclick = () => {
     if(v('dCnt') === '') return fail('Маблағро нависед');
-    const d = num(v('dCnt')) - s.cashEnd;
+    const d = num(v('dCnt')) - s.m.drawer;
     if(Math.abs(d) >= 0.01 && !v('dNote')) return fail('Фарқ ҳаст — сабабашро дар эзоҳ нависед');
     run($('fOk'), async () => { await DB.saveDay({ day: S.day, cash_counted: num(v('dCnt')), note: v('dNote') || null }); toast('✅ Рӯз пӯшида шуд'); });
   };
 }
 
-/* ---- Тафсилоти сабт ---- */
+/* ---- Кушодани сабт ---- */
 function openRecord(spec){
   const [type, id, mode] = spec.split(':');
   if(type === 'cash'){
     const c = S.cash.find(x => x.id === id); if(!c) return;
-    if(canEditCash(c)) return sheetCash(c.kind, c);
-    return sheetInfo('cash', c);
+    return canEditCash(c) ? sheetCash(c.kind, c) : sheetInfo('cash', c);
   }
   const it = S.items.find(x => x.id === id); if(!it) return;
   if(mode === 'stock' && !it.sold && !it.deleted) return sheetStockItem(it);
@@ -1065,7 +1081,7 @@ function sheetStockItem(it){
     <div class="kv"><span>Сабт кард</span><span>${esc(staffName(it.created_by))} · ${dateTimeOf(it.created_at)}</span></div>
     <div style="height:12px"></div>
     <button class="btn gold" id="iSell">💰 Фурӯхтан</button>
-    ${canEditBuy(it) ? '<button class="btn line" id="iEdit" style="margin-top:8px">✏️ Тағйир</button>' : '<p class="small muted" style="margin-top:10px;text-align:center">Пас аз 12 соат танҳо соҳиб иваз мекунад</p>'}
+    ${canEditBuy(it) ? '<button class="btn line" id="iEdit" style="margin-top:8px">✏️ Тағйир</button>' : `<p class="small muted" style="margin-top:10px;text-align:center">Пас аз ${CFG.EDIT_HOURS} соат танҳо соҳиб иваз мекунад</p>`}
   `);
   $('iSell').onclick = () => { closeSheet(); if(S.tab !== 'today') S.day = today(); sheetSale(it); };
   if($('iEdit')) $('iEdit').onclick = () => sheetBuy(it);
@@ -1077,11 +1093,10 @@ function sheetInfo(type, r){
       ${r.imei ? `<div class="kv"><span>IMEI</span><b>${esc(r.imei)}</b></div>` : ''}
       <div class="kv"><span>Харид</span><b>${fmt(r.buy_price)} · ${dayLabel(r.bought_day)}</b></div>
       ${r.sold ? `<div class="kv"><span>Фурӯш</span><b>${fmt(r.sell_price)} · ${dayLabel(r.sold_day)}</b></div>
-      <div class="kv"><span>Фоида</span><b class="${cls(profitOf(r))}">${fmtS(profitOf(r))}</b></div>
-      <div class="kv"><span>Пардохт</span><b>${PAY[r.payment]}</b></div>
+      <div class="kv"><span>${profitOf(r) >= 0 ? 'Фоида' : 'Зарар'}</span><b class="${cls(profitOf(r))}">${fmtS(profitOf(r))}</b></div>
       ${r.customer ? `<div class="kv"><span>Харидор</span><b>${esc(r.customer)} ${esc(r.customer_phone || '')}</b></div>` : ''}` : ''}`;
   } else {
-    rows = `<div class="kv"><span>Маблағ</span><b>${fmt(r.amount)}</b></div><div class="kv"><span>Пардохт</span><b>${PAY[r.payment]}</b></div>${r.note ? `<div class="kv"><span>Эзоҳ</span><span>${esc(r.note)}</span></div>` : ''}`;
+    rows = `<div class="kv"><span>${(KIND[r.kind] || [,''])[1]}</span><b>${fmt(r.amount)}</b></div>${r.note ? `<div class="kv"><span>Эзоҳ</span><span>${esc(r.note)}</span></div>` : ''}`;
   }
   rows += `<div class="kv"><span>Сабт кард</span><span>${esc(staffName(r.created_by))} · ${dateTimeOf(r.created_at)}</span></div>`;
   if(r.deleted) rows += `<div class="kv"><span>Нест кард</span><span class="neg">${esc(staffName(r.deleted_by))} · ${dateTimeOf(r.deleted_at)}</span></div>`;
@@ -1089,7 +1104,7 @@ function sheetInfo(type, r){
 }
 
 /* =====================================================================
-   EVENTS
+   ҲОДИСАҲО
    ===================================================================== */
 document.addEventListener('click', async e => {
   const a = e.target.closest('[data-a]');
@@ -1101,17 +1116,22 @@ document.addEventListener('click', async e => {
     else if(k === 'photo') $('camInput').click();
     else if(k === 'csv') exportCSV();
     else if(k === 'log') showLog();
+    else if(k === 'capSave'){
+      const amt = num(v('capIn')); if(amt <= 0) return toast('Маблағро нависед');
+      a.disabled = true;
+      try{ await DB.insert('shop_cash', [{ kind: 'cash_in', amount: amt, payment: 'cash', note: 'Сармояи аввал', day: today() }]); await refresh(true); toast('✅ Касса: ' + fmt(amt)); }
+      catch(err){ toast(errMsg(err), 4000); a.disabled = false; }
+    }
     else sheetCash(k);
     return;
   }
   const o = e.target.closest('[data-open]'); if(o) return openRecord(o.dataset.open);
-  const dbt = e.target.closest('[data-debt]'); if(dbt){ const it = S.items.find(x => x.id === dbt.dataset.debt); S.day = today(); return sheetCash('debt_paid', null, it); }
   const mo = e.target.closest('[data-m]'); if(mo){ if(mo.disabled) return; S.month = addMonths(S.month, +mo.dataset.m); return renderMain(); }
   const dy = e.target.closest('[data-day]'); if(dy){ S.day = dy.dataset.day; S.tab = 'today'; drawNav(); renderMain(); return scrollTo(0, 0); }
   const ph = e.target.closest('[data-photo]');
   if(ph){ const p = S.photos.find(x => x.id === ph.dataset.photo); if(!p || !S.urls[p.path]) return;
     $('vImg').src = S.urls[p.path]; $('vCap').textContent = `${dayLabel(p.day)} · ${timeOf(p.created_at)} · ${staffName(p.created_by)}`;
-    $('viewer').classList.remove('hidden'); $('viewer').dataset.id = p.id; return; }
+    $('viewer').classList.remove('hidden'); return; }
   const del = e.target.closest('[data-del]');
   if(del){ const [t, id] = del.dataset.del.split(':'); if(!confirm('Нест карда шавад? (соҳиб онро дар таърих мебинад)')) return;
     return run(del, async () => { await DB.update(t === 'item' ? 'shop_items' : 'shop_cash', id, { deleted: true }); toast('Нест шуд'); }); }
@@ -1136,13 +1156,13 @@ function armOwnerLock(){
 document.addEventListener('visibilitychange', () => { if(!document.hidden && S.me) refresh(true); });
 setInterval(() => { if(S.me && !document.hidden && $('sheetWrap').classList.contains('hidden')) refresh(true); }, 60000);
 
-/* ---- Start ---- */
+/* ---- Оғоз ---- */
 (async function start(){
   if(DEMO) $('demoBar').classList.remove('hidden');
   buildPad(); drawDots();
   if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   try{ S.me = await DB.me(); }catch(e){ S.me = null; }
-  if(S.me && S.me.role === 'owner') { await DB.signOut(); S.me = null; } // кабинет ҳар дафъа бо код кушода мешавад
+  if(S.me && S.me.role === 'owner'){ await DB.signOut(); S.me = null; } // кабинет ҳар дафъа бо код
   if(S.me) enterApp(); else showLock(false);
 })();
 </script>
