@@ -427,10 +427,13 @@ function dayStats(d){
 
 /* ---------- Иҷозатҳо (сервер ҳам ҳамин қоидаро месанҷад) ---------- */
 const recent = ts => hoursSince(ts) < CFG.EDIT_HOURS;
-const canEditBuy  = it => isOwner() || (!it.deleted && recent(it.created_at));
-const canEditSale = it => isOwner() || (!it.deleted && recent(it.sold_at));
-const canEditCash = c  => isOwner() || (!c.deleted && recent(c.created_at));
-const canEditDay  = d  => isOwner() || !d || recent(d.closed_at);
+const isClosed = d => !!d && S.days.some(x => x.day === d);   // рӯзи пӯшида — танҳо соҳиб
+const canEditBuy  = it => isOwner() || (!it.deleted && recent(it.created_at) && !isClosed(it.bought_day) && !(it.sold && isClosed(it.sold_day)));
+const canEditSale = it => isOwner() || (!it.deleted && recent(it.sold_at) && !isClosed(it.sold_day));
+const canEditCash = c  => isOwner() || (!c.deleted && recent(c.created_at) && !isClosed(c.day));
+const canEditDay  = d  => isOwner() || !d;
+const canAddOn    = day => isOwner() || !isClosed(day);
+const LOCKED_MSG = 'Рӯз пӯшида шудааст. Танҳо соҳиб иваз мекунад.';
 
 /* =====================================================================
    КАТАЛОГИ ТЕЛЕФОНҲО (ёрдам ҳангоми навиштани ном)
@@ -620,7 +623,8 @@ function viewToday(){
     <div class="stat"><div class="l">💰 Фурӯш</div><div class="v">${fmt(s.revenue)}</div><div class="s">${s.sales.length} дона</div></div>
   </div>`;
 
-  h += `<div class="actions">
+  if(!canAddOn(d)) h += `<div class="banner r"><span style="font-size:20px">🔒</span><div>${LOCKED_MSG}</div></div>`;
+  else h += `<div class="actions">
     <button class="act main" data-a="sale"><span class="i">💰</span>Фурӯш</button>
     <button class="act main2" data-a="buy"><span class="i">📥</span>Харид</button>
     <button class="act" data-a="expense"><span class="i">💸</span>Хароҷот</button>
@@ -651,7 +655,8 @@ function viewToday(){
       <div class="kv"><span>Шумурда шуд</span><b>${fmt(c.cash_counted)}</b></div>
       <div class="kv"><span>Фарқ</span><b class="${cls(s.diff)}">${Math.abs(s.diff) < 0.01 ? '✓ дуруст' : (s.diff < 0 ? 'камбуд ' : 'зиёдатӣ ') + fmt(Math.abs(s.diff))}</b></div>
       ${c.note ? `<div class="kv"><span>Эзоҳ</span><span>${esc(c.note)}</span></div>` : ''}
-      <div class="small muted" style="margin-top:6px">${esc(staffName(c.closed_by))} · ${dateTimeOf(c.closed_at)}</div></div>`;
+      <div class="small muted" style="margin-top:6px">${esc(staffName(c.closed_by))} · ${dateTimeOf(c.closed_at)}</div>
+      ${isOwner() ? '<button class="btn line sm" style="margin-top:10px" data-a="close">✏️ Иваз (танҳо соҳиб)</button>' : '<p class="small muted" style="margin-top:8px">🔒 Танҳо соҳиб иваз мекунад.</p>'}</div>`;
   }
   return h;
 }
@@ -885,6 +890,7 @@ const workDay = () => S.tab === 'today' ? S.day : today();
 
 /* ---- Харид ---- */
 function sheetBuy(it){
+  if(!it && !canAddOn(workDay())) return toast(LOCKED_MSG, 3500);
   const edit = !!it; it = it || {};
   openSheet(edit ? '✏️ Тағйири харид' : '📥 Харид', `
     <div class="f"><label for="bModel">Номи телефон *</label>
@@ -932,6 +938,7 @@ function sheetBuy(it){
 
 /* ---- Фурӯш ---- */
 function sheetSale(preItem, editItem){
+  if(!editItem && !canAddOn(workDay())) return toast(LOCKED_MSG, 3500);
   let chosen = editItem || preItem || null;
   const stock = () => S.items.filter(x => alive(x) && !x.sold);
   if(!editItem && !stock().length){
@@ -1003,6 +1010,7 @@ function sheetSale(preItem, editItem){
 /* ---- Хароҷот / Фоида гирифтан / Сармоя ---- */
 const EXP_CHIPS = ['Иҷора', 'Барқ', 'Интернет', 'Хӯрок', 'Роҳкиро', 'Таъмир', 'Маош', 'Андоз'];
 function sheetCash(kind, c){
+  if(!c && !canAddOn(workDay())) return toast(LOCKED_MSG, 3500);
   const edit = !!c; c = c || {};
   kind = c.kind || kind;
   const titles = { expense: '💸 Хароҷот', to_owner: '🏦 Фоида гирифтан', cash_in: '💼 Сармоя илова', debt_paid: '🤝 Қарз' };
@@ -1041,7 +1049,7 @@ function delButtons(type, r){
 /* ---- Пӯшидани рӯз ---- */
 function sheetClose(){
   const s = dayStats(S.day), c = s.closed;
-  if(!canEditDay(c)) return toast('Рӯз пӯшида шудааст. Танҳо соҳиб иваз мекунад.');
+  if(!canEditDay(c)) return toast(LOCKED_MSG, 3500);
   openSheet('🧮 Пӯшидани рӯз', `
     <p class="muted small" style="margin-bottom:10px">${dayLabel(S.day)}. Ҳамаи пули қуттиро шумуред ва нависед.</p>
     <div class="kv"><span>Касса (пули кор)</span><b>${fmt(s.m.kassa)}</b></div>
@@ -1089,6 +1097,7 @@ function sheetStockItem(it){
     ${canEditBuy(it) ? '<button class="btn line" id="iEdit" style="margin-top:8px">✏️ Тағйир</button>' : `<p class="small muted" style="margin-top:10px;text-align:center">Пас аз ${CFG.EDIT_HOURS} соат танҳо соҳиб иваз мекунад</p>`}
   `);
   $('iSell').onclick = () => { closeSheet(); if(S.tab !== 'today') S.day = today(); sheetSale(it); };
+  if(!canAddOn(workDay())) $('iSell').disabled = true;
   if($('iEdit')) $('iEdit').onclick = () => sheetBuy(it);
 }
 function sheetInfo(type, r){
@@ -1105,7 +1114,7 @@ function sheetInfo(type, r){
   }
   rows += `<div class="kv"><span>Сабт кард</span><span>${esc(staffName(r.created_by))} · ${dateTimeOf(r.created_at)}</span></div>`;
   if(r.deleted) rows += `<div class="kv"><span>Нест кард</span><span class="neg">${esc(staffName(r.deleted_by))} · ${dateTimeOf(r.deleted_at)}</span></div>`;
-  openSheet('Тафсилот', rows + `<p class="small muted" style="margin-top:14px;text-align:center">🔒 Пас аз ${CFG.EDIT_HOURS} соат танҳо соҳиб метавонад иваз кунад.</p>`);
+  openSheet('Тафсилот', rows + `<p class="small muted" style="margin-top:14px;text-align:center">🔒 ${isClosed(r.day || r.sold_day || r.bought_day) ? LOCKED_MSG : 'Пас аз ' + CFG.EDIT_HOURS + ' соат танҳо соҳиб метавонад иваз кунад.'}</p>`);
 }
 
 /* =====================================================================
@@ -1118,7 +1127,7 @@ document.addEventListener('click', async e => {
     if(k === 'sale') sheetSale();
     else if(k === 'buy') sheetBuy();
     else if(k === 'close') sheetClose();
-    else if(k === 'photo') $('camInput').click();
+    else if(k === 'photo'){ if(!canAddOn(today())) return toast(LOCKED_MSG, 3500); $('camInput').click(); }
     else if(k === 'csv') exportCSV();
     else if(k === 'log') showLog();
     else if(k === 'capSave'){

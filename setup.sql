@@ -118,9 +118,24 @@ create index if not exists shop_photos_day_idx on public.shop_photos(day);
 -- Триггерҳо: муаллиф/вақтро сервер мегузорад; шогирд пас аз 12 соат
 -- сабтро иваз карда наметавонад; ҳар тағйир ба таърих меравад.
 -- ---------------------------------------------------------------------
+-- Рӯзи пӯшида: шогирд дар он ҳеҷ чизро илова/иваз/нест карда наметавонад
+create or replace function public.shop_day_closed(d date) returns boolean
+language sql stable security definer set search_path = public as $$
+  select d is not null and exists(select 1 from public.shop_days where day = d)
+$$;
+
 create or replace function public.shop_before_insert() returns trigger
 language plpgsql as $$
 begin
+  if public.shop_role() = 'seller' then
+    if tg_table_name = 'shop_items' then
+      if public.shop_day_closed(new.bought_day) or (new.sold and public.shop_day_closed(new.sold_day)) then
+        raise exception 'Рӯз пӯшида шудааст. Танҳо соҳиб иваз мекунад.';
+      end if;
+    elsif public.shop_day_closed(new.day) then
+      raise exception 'Рӯз пӯшида шудааст. Танҳо соҳиб иваз мекунад.';
+    end if;
+  end if;
   new.created_by := public.shop_email();
   new.created_at := now();
   new.updated_at := null;
@@ -163,6 +178,18 @@ begin
     if new.deleted and old.created_at < now() - late then
       raise exception 'Пас аз 12 соат танҳо соҳиб нест мекунад.';
     end if;
+    if old.sold and public.shop_day_closed(old.sold_day) then
+      raise exception 'Рӯз пӯшида шудааст. Танҳо соҳиб иваз мекунад.';
+    end if;
+    if new.sold and public.shop_day_closed(new.sold_day) then
+      raise exception 'Рӯз пӯшида шудааст. Танҳо соҳиб иваз мекунад.';
+    end if;
+    if public.shop_day_closed(old.bought_day) and (new.deleted or
+       (new.model, new.imei, new.buy_price, new.bought_day, new.supplier, new.buy_payment)
+       is distinct from
+       (old.model, old.imei, old.buy_price, old.bought_day, old.supplier, old.buy_payment)) then
+      raise exception 'Рӯз пӯшида шудааст. Танҳо соҳиб иваз мекунад.';
+    end if;
   end if;
   if new.sold and not old.sold then
     new.sold_at := now(); new.sold_by := public.shop_email();
@@ -198,6 +225,9 @@ begin
   if public.shop_role() = 'seller' and (old.deleted or old.created_at < now() - interval '12 hours') then
     raise exception 'Пас аз 12 соат танҳо соҳиб иваз мекунад.';
   end if;
+  if public.shop_role() = 'seller' and (public.shop_day_closed(old.day) or public.shop_day_closed(new.day)) then
+    raise exception 'Рӯз пӯшида шудааст. Танҳо соҳиб иваз мекунад.';
+  end if;
   if new.deleted and not old.deleted then
     new.deleted_at := now(); new.deleted_by := public.shop_email();
   elsif not new.deleted then
@@ -227,7 +257,7 @@ create or replace function public.shop_days_stamp() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if tg_op = 'UPDATE' then
-    if public.shop_role() = 'seller' and old.closed_at < now() - interval '12 hours' then
+    if public.shop_role() = 'seller' then
       raise exception 'Рӯз пӯшида шудааст. Ба соҳиб гӯед.';
     end if;
     insert into public.shop_log(tbl,row_id,action,changed_by,old_row,new_row)
