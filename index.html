@@ -2,7 +2,7 @@
 <html lang="tg">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0F1E33">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -21,7 +21,8 @@
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
 }
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-html,body{height:100%}
+html,body{height:100%;touch-action:manipulation}
+button,.pad,.dots{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4}
 button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
 input,select,textarea{font:inherit;color:inherit}
@@ -167,7 +168,7 @@ details summary{cursor:pointer;list-style:none}
 </head>
 <body>
 
-<div id="demoBar" class="demo-bar hidden">Ҳолати санҷишӣ — маълумот танҳо дар ҳамин телефон. Коди шогирд: 111111 · Коди соҳиб: 999999</div>
+<div id="demoBar" class="demo-bar hidden">Ҳолати санҷишӣ — маълумот танҳо дар ҳамин телефон</div>
 
 <!-- Lock / code screen -->
 <section id="lock" class="hidden">
@@ -514,6 +515,10 @@ function buildPad(){
   const keys = ['1','2','3','4','5','6','7','8','9','⌫','0','OK'];
   $('pad').innerHTML = keys.map(k => `<button data-k="${k}" class="${k === 'OK' ? 'ok' : ''}">${k === 'OK' ? 'Даромад' : k}</button>`).join('');
   $('pad').onclick = e => { const b = e.target.closest('button'); if(b) key(b.dataset.k); };
+  // зуд пахш кардан экранро калон накунад
+  ['dblclick', 'gesturestart'].forEach(ev => $('lock').addEventListener(ev, e => e.preventDefault()));
+  let lastTouch = 0;
+  $('lock').addEventListener('touchend', e => { const n = Date.now(); if(n - lastTouch < 350){ e.preventDefault(); const b = e.target.closest('#pad button'); if(b) key(b.dataset.k); } lastTouch = n; }, { passive: false });
   document.addEventListener('keydown', e => {
     if($('lock').classList.contains('hidden')) return;
     if(/^\d$/.test(e.key)) key(e.key); else if(e.key === 'Backspace') key('⌫'); else if(e.key === 'Enter') key('OK');
@@ -555,11 +560,11 @@ async function refresh(silent){
 }
 function drawHeader(){
   $('who').innerHTML = `${esc(S.me.name)}<br>${isOwner() ? 'соҳиб' : 'фурӯшанда'}`;
-  $('hLock').textContent = isOwner() ? '🔒 Қулф' : '🔒 Кабинет';
+  $('hLock').textContent = isOwner() ? '🔒 Қулф' : 'Баромадан';
 }
 $('hLock').onclick = async () => {
   if(isOwner()){ await DB.signOut(); S.me = null; S.tab = 'today'; showLock(false); toast('Кабинет қулф шуд'); }
-  else showLock(true);
+  else if(confirm('Аз барнома бароед? Баъд бояд кодро боз ворид кунед.')){ await DB.signOut(); S.me = null; S.tab = 'today'; showLock(false); }
 };
 const TABS = [['today', '📋', 'Рӯз'], ['stock', '📦', 'Анбор'], ['photos', '📷', 'Витрина'], ['cabinet', '🔐', 'Кабинет']];
 function drawNav(){
