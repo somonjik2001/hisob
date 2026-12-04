@@ -42,6 +42,9 @@ alter table public.shop_log enable row level security;
 drop policy if exists "log read" on public.shop_log;
 create policy "log read" on public.shop_log
   for select to authenticated using (public.shop_role() = 'owner');
+drop policy if exists "log delete" on public.shop_log;
+create policy "log delete" on public.shop_log
+  for delete to authenticated using (public.shop_role() = 'owner');
 
 -- 3) Телефонҳо / мол (ҳар сатр = як дона)
 create table if not exists public.shop_items (
@@ -324,7 +327,8 @@ end $$;
 revoke all on public.shop_staff, public.shop_log, public.shop_items, public.shop_cash,
               public.shop_days, public.shop_photos from anon;
 grant usage on schema public to authenticated;
-grant select on public.shop_staff, public.shop_log to authenticated;
+grant select on public.shop_staff to authenticated;
+grant select, delete on public.shop_log to authenticated;
 grant select, insert, update, delete on public.shop_items, public.shop_cash, public.shop_days, public.shop_photos to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
 
