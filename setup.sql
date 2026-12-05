@@ -332,6 +332,12 @@ grant select, delete on public.shop_log to authenticated;
 grant select, insert, update, delete on public.shop_items, public.shop_cash, public.shop_days, public.shop_photos to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
 
+-- Посбон: GitHub ҳар 3 рӯз инро даъват мекунад, то лоиҳа «хоб» наравад (ҳеҷ маълумот намедиҳад)
+create or replace function public.hisob_ping() returns text
+language sql stable as $$ select 'ok'::text $$;
+revoke all on function public.hisob_ping() from public;
+grant execute on function public.hisob_ping() to anon, authenticated;
+
 -- Ҷои суратҳо (пинҳон, танҳо барои кормандон)
 insert into storage.buckets (id, name, public)
 values ('hisob-photos', 'hisob-photos', false)

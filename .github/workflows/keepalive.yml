@@ -1,0 +1,40 @@
+# Посбон: ҳар 3 рӯз базаи Supabase-ро «бедор» нигоҳ медорад,
+# то лоиҳаи ройгон аз беистифодагӣ хоб наравад.
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: "17 6 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping database
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+            "https://gxvlmzypsfrdiyeptpfm.supabase.co/rest/v1/rpc/hisob_ping" \
+            -H "apikey: sb_publishable_sA1ToT3XjCmyEVbaFK3D9Q_EpLRqEyW" \
+            -H "Content-Type: application/json" -d '{}')
+          echo "HTTP $code"
+          test "$code" = "200"
+
+      # GitHub ҷадвалро пас аз 60 рӯзи бе тағйир хомӯш мекунад —
+      # агар 40 рӯз ҳеҷ тағйир набошад, як сабти хурд мегузорем.
+      - uses: actions/checkout@v4
+      - name: Keep this schedule enabled
+        run: |
+          days=$(( ( $(date +%s) - $(git log -1 --format=%ct) ) / 86400 ))
+          echo "Days since last commit: $days"
+          if [ "$days" -ge 40 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+            date -u +%F > .keepalive
+            git add .keepalive
+            git commit -m "keep-alive"
+            git push
+          fi
