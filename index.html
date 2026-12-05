@@ -910,9 +910,6 @@ function sheetBuy(it){
     </div>
     ${money('bPrice', 'Бо чанд харидед? *', it.buy_price)}
     ${field('bImei', 'IMEI (агар бошад)', 'inputmode="numeric" autocomplete="off"', it.imei)}
-    ${field('bSup', 'Аз кӣ харидед', 'list="dlSup" autocomplete="off"', it.supplier)}
-    <datalist id="dlSup">${supplierList()}</datalist>
-    ${edit ? '' : field('bQty', 'Шумора', 'inputmode="numeric"', '1')}
     ${field('bNote', 'Эзоҳ (ранг, ҳолат…)', '', it.note)}
     <div class="err" id="fErr"></div>
     <button class="btn gold" id="fOk">${edit ? 'Захира' : '✓ Харид сабт шавад'}</button>
@@ -932,16 +929,16 @@ function sheetBuy(it){
     inp.value = val + ' ' + b.dataset.mem; ac.innerHTML = '';
   };
   $('fOk').onclick = () => {
-    const model = inp.value.replace(/\s+/g, ' ').trim(), price = num(v('bPrice')), qty = Math.max(1, Math.min(50, parseInt(v('bQty') || '1', 10) || 1));
+    const model = inp.value.replace(/\s+/g, ' ').trim(), price = num(v('bPrice'));
     if(!model) return fail('Номи телефонро нависед');
     if(price <= 0) return fail('Нархи харидро нависед');
     const imei = v('bImei');
     if(imei && S.items.some(x => alive(x) && x.imei === imei && x.id !== it.id) && !confirm('Ин IMEI аллакай ҳаст. Боз ҳам сабт кунам?')) return;
-    const row = { model, imei: imei || null, buy_price: price, supplier: v('bSup') || null, buy_payment: 'cash', note: v('bNote') || null };
+    const row = { model, imei: imei || null, buy_price: price, buy_payment: 'cash', note: v('bNote') || null };
     run($('fOk'), async () => {
       if(edit) await DB.update('shop_items', it.id, row);
-      else await DB.insert('shop_items', Array.from({length: qty}, () => ({ ...row, bought_day: workDay() })));
-      toast(edit ? 'Захира шуд' : `✅ Харид сабт шуд${qty > 1 ? ' (' + qty + ' дона)' : ''}`);
+      else await DB.insert('shop_items', [{ ...row, bought_day: workDay() }]);
+      toast(edit ? 'Захира шуд' : '✅ Харид сабт шуд');
     });
   };
 }
