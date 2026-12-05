@@ -410,6 +410,17 @@ const RU = [
   ['Ҳамааш тоза шуд. Кори навро сар кунед.', 'Всё очищено. Начинайте новую работу.'],
   ['Нест карда шавад? (соҳиб онро дар таърих мебинад)', 'Удалить? (владелец увидит это в истории)'],
   ['Нест шуд', 'Удалено'], ['Баргардонда шуд', 'Восстановлено'],
+  // Дастгоҳҳо
+  ['Ин телефон нав аст. Соҳиб бояд онро дар Кабинет → 📱 Дастгоҳҳо тасдиқ кунад, баъд кодро боз ворид кунед.', 'Это новый телефон. Владелец должен подтвердить его в Кабинет → 📱 Устройства, затем введите код снова.'],
+  ['Ин телефон манъ шудааст.', 'Этот телефон заблокирован.'],
+  ['Танҳо телефонҳои тасдиқшуда ворид мешаванд — ҳатто агар касе кодро донад.', 'Входить могут только подтверждённые телефоны — даже если кто-то знает код.'],
+  ['Ин телефон манъ шавад? Аз он дигар ворид шуда намешавад.', 'Заблокировать этот телефон? С него больше нельзя будет войти.'],
+  ['Ҳимояи дастгоҳ ҳанӯз насб нашудааст (devices.sql).', 'Защита устройств ещё не установлена (devices.sql).'],
+  ['Ҳоло дастгоҳ нест', 'Пока нет устройств'],
+  ['Дастгоҳҳо', 'Устройства'], ['Дастгоҳ', 'Устройство'],
+  ['Тасдиқ шуд', 'Подтверждено'], ['Манъ шуд', 'Заблокировано'], ['Интизор', 'Ожидает'],
+  ['Тасдиқ', 'Подтвердить'], ['Манъ', 'Блок'],
+  ['барнома', 'приложение'], ['браузер', 'браузер'],
   // Калимаҳои кӯтоҳ
   ['Фоидаи', 'Прибыль'], ['Фоида', 'Прибыль'], ['фоида', 'прибыль'],
   ['Хароҷот', 'Расходы'], ['хароҷот', 'расходы'],
@@ -500,6 +511,22 @@ function hoursSince(ts){ return ts ? (Date.now() - new Date(ts).getTime()) / 36e
 function toast(msg, ms = 2400){ const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), ms); }
 function loading(on){ $('loading').classList.toggle('hidden', !on); }
 function errMsg(e){ const m = (e && (e.message || e.error_description)) || String(e); if(/fetch|network|load failed/i.test(m)) return 'Ба база пайваст нашуд. Интернетро санҷед ё база ҳанӯз танзим нашудааст.'; return m; }
+class DeviceError extends Error {}
+function deviceToken(){
+  let t = null; try{ t = localStorage.getItem('hisob-device'); }catch(e){}
+  if(!t || t.length < 32){
+    const a = new Uint8Array(32); crypto.getRandomValues(a);
+    t = [...a].map(x => x.toString(16).padStart(2, '0')).join('');
+    try{ localStorage.setItem('hisob-device', t); }catch(e){}
+  }
+  return t;
+}
+function deviceLabel(){
+  const u = navigator.userAgent, app = (navigator.standalone || matchMedia('(display-mode: standalone)').matches) ? 'барнома' : 'браузер';
+  const dev = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? ((u.match(/Android[^;]*;\s*([^;)]+)/) || [])[1] || 'Android').replace(/ Build.*/, '') : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : 'Дастгоҳ';
+  const br = /CriOS|Chrome/.test(u) && !/Edg/.test(u) ? 'Chrome' : /Safari/.test(u) ? 'Safari' : /Firefox/.test(u) ? 'Firefox' : '';
+  return `${dev} · ${br} ${app}`.replace(/\s+/g, ' ').trim();
+}
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id' + Date.now() + Math.random().toString(16).slice(2));
 
 /* =====================================================================
@@ -509,7 +536,8 @@ const DB = DEMO ? makeDemoDB() : makeSupabaseDB();
 
 function makeSupabaseDB(){
   const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_KEY, {
-    auth: { persistSession: true, storageKey: 'hisob-auth', autoRefreshToken: true }
+    auth: { persistSession: true, storageKey: 'hisob-auth', autoRefreshToken: true },
+    global: { headers: { 'x-hisob-device': deviceToken() } }
   });
   async function all(table, order){
     const out = []; const step = 1000;
@@ -527,6 +555,17 @@ function makeSupabaseDB(){
     const { data: { session } } = await sb.auth.getSession();
     if(!session) return null;
     const email = (session.user.email || '').toLowerCase();
+    const dc = await sb.rpc('shop_device_check', { p_label: deviceLabel() });
+    if(!dc.error){
+      const r = dc.data || {};
+      if(r.status === 'approved') return { email, role: r.role, name: r.name };
+      if(r.status === 'nostaff') return null;
+      await sb.auth.signOut();
+      throw new DeviceError(r.status === 'pending'
+        ? 'Ин телефон нав аст. Соҳиб бояд онро дар Кабинет → 📱 Дастгоҳҳо тасдиқ кунад, баъд кодро боз ворид кунед.'
+        : 'Ин телефон манъ шудааст.');
+    }
+    if(!/shop_device_check|PGRST202|404/i.test((dc.error.message || '') + dc.error.code)) throw dc.error;
     const { data, error } = await sb.from('shop_staff').select('*').eq('email', email).maybeSingle();
     if(error) throw error;
     if(!data) return null;
@@ -538,7 +577,8 @@ function makeSupabaseDB(){
       for(const email of [CFG.OWNER_EMAIL, CFG.SELLER_EMAIL]){
         const { error } = await sb.auth.signInWithPassword({ email, password: code });
         if(!error){
-          const m = await me();
+          let m;
+          try{ m = await me(); }catch(e){ await sb.auth.signOut(); throw e; }
           if(m) return m;
           await sb.auth.signOut();
           throw new Error('Ин корманд дар ҷадвали shop_staff нест.');
@@ -581,6 +621,8 @@ function makeSupabaseDB(){
       const steps = [['shop_cash', 'id'], ['shop_photos', 'id'], ['shop_items', 'id'], ['shop_days', 'day'], ['shop_log', 'id']];
       for(const [t, col] of steps){ const { error } = await sb.from(t).delete().not(col, 'is', null); if(error) throw error; }
     },
+    async devices(){ const { data, error } = await sb.from('shop_devices').select('*').order('created_at', {ascending:false}); if(error) throw error; return data; },
+    async setDevice(id, status){ const { error } = await sb.from('shop_devices').update({ status, decided_at: new Date().toISOString() }).eq('id', id); if(error) throw error; },
     async log(limit = 150){ const { data, error } = await sb.from('shop_log').select('*').order('changed_at', {ascending:false}).limit(limit); if(error) throw error; return data; }
   };
 }
@@ -631,6 +673,8 @@ function makeDemoDB(){
     async photoUrls(paths){ const m = {}; paths.forEach(p => m[p] = p); return m; },
     async deletePhoto(p){ st.photos = st.photos.filter(x => x.id !== p.id); save(); },
     async log(){ return st.log.slice(0, 150); },
+    async devices(){ return st.devices || (st.devices = [{ id: 'd1', email: CFG.OWNER_EMAIL, label: 'iPhone · Safari барнома', status: 'approved', created_at: now(), last_seen: now() }, { id: 'd2', email: CFG.SELLER_EMAIL, label: 'Android · Chrome браузер', status: 'pending', created_at: now(), last_seen: now() }]); },
+    async setDevice(id, status){ const d = (st.devices || []).find(x => x.id === id); if(d) d.status = status; },
     async wipe(){ st = { ...load(), items: [], cash: [], days: [], photos: [], log: [] }; save(); }
   };
 }
@@ -1088,6 +1132,7 @@ function viewCabinet(){
   h += `<div class="card"><h3>📷 Витрина — 7 рӯзи охир</h3></div>`;
   const wk = addDays(today(), -6);
   h += photoGallery(S.photos.filter(p => p.day >= wk).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
+  h += `<div class="card"><h3>📱 Дастгоҳҳо</h3><p class="small muted" style="margin-bottom:10px">Танҳо телефонҳои тасдиқшуда ворид мешаванд — ҳатто агар касе кодро донад.</p><button class="btn line" data-a="devices">Нишон додан</button><div id="devBox"></div></div>`;
   h += `<div class="card"><h3>🕵️ Таърихи тағйиротҳо</h3><p class="small muted" style="margin-bottom:10px">Ҳар тағйир, нест кардан ва бекор кардани фурӯш дар ин ҷо навишта мешавад.</p><button class="btn line" data-a="log">Нишон додан</button><div id="logBox"></div></div>`;
   h += `<div class="card" style="border:1.5px solid #F5C2BC"><h3>🗑 Тоза кардан</h3>
     <p class="small muted" style="margin-bottom:10px">Ҳамаи сабтҳо, суратҳо ва таърих нест мешаванд. Барои оғози кори нав пас аз санҷиш. Баргардондан мумкин нест!</p>
@@ -1104,6 +1149,23 @@ function imeiResults(){
 }
 const ACT = { edit: 'иваз кард', delete: 'нест кард', restore: 'баргардонд', sell: 'фурӯхт', unsell: 'фурӯшро бекор кард', purge: 'пурра нест кард' };
 const FIELD = { model:'Модел', imei:'IMEI', buy_price:'Нархи харид', bought_day:'Рӯзи харид', supplier:'Аз кӣ', sell_price:'Нархи фурӯш', sold_day:'Рӯзи фурӯш', customer:'Харидор', customer_phone:'Телефон', amount:'Маблағ', note:'Эзоҳ', sale_note:'Эзоҳ', day:'Рӯз', cash_counted:'Шумурда шуд' };
+async function showDevices(){
+  const box = $('devBox'); box.innerHTML = '<div class="empty">...</div>';
+  try{
+    const rows = await DB.devices();
+    if(!rows.length){ box.innerHTML = '<div class="empty">Ҳоло дастгоҳ нест</div>'; return; }
+    const ST = { approved: ['✅', 'Тасдиқ шуд'], pending: ['⏳', 'Интизор'], blocked: ['⛔', 'Манъ'] };
+    box.innerHTML = rows.map(r => `<div class="op" style="display:block"><div class="n">${ST[r.status][0]} ${esc(r.label || 'Дастгоҳ')}</div>
+      <div class="d">${esc(staffName(r.email))} · ${ST[r.status][1]} · ${dateTimeOf(r.last_seen)}</div>
+      <div class="row2" style="margin-top:8px">${r.status !== 'approved' ? `<button class="btn sm gold" data-dev="${r.id}:approved">✅ Тасдиқ</button>` : ''}${r.status !== 'blocked' ? `<button class="btn sm line" data-dev="${r.id}:blocked">⛔ Манъ</button>` : ''}</div></div>`).join('');
+    box.onclick = async e => {
+      const b = e.target.closest('[data-dev]'); if(!b) return;
+      const [id, st] = b.dataset.dev.split(':');
+      if(st === 'blocked' && !confirm('Ин телефон манъ шавад? Аз он дигар ворид шуда намешавад.')) return;
+      try{ await DB.setDevice(id, st); toast(st === 'approved' ? '✅ Тасдиқ шуд' : '⛔ Манъ шуд'); showDevices(); }catch(err){ toast(errMsg(err), 4000); }
+    };
+  }catch(e){ box.innerHTML = `<div class="err">${esc(/shop_devices|PGRST205|42P01/.test(e.message + e.code) ? 'Ҳимояи дастгоҳ ҳанӯз насб нашудааст (devices.sql).' : errMsg(e))}</div>`; }
+}
 async function showLog(){
   const box = $('logBox'); box.innerHTML = '<div class="empty">...</div>';
   try{
@@ -1392,6 +1454,7 @@ document.addEventListener('click', async e => {
     else if(k === 'photo'){ if(!canAddOn(today())) return toast(LOCKED_MSG, 3500); $('camInput').click(); }
     else if(k === 'csv') exportCSV();
     else if(k === 'log') showLog();
+    else if(k === 'devices') showDevices();
     else if(k === 'wipe'){
       if(!isOwner()) return;
       const w = prompt('Ҳамаи маълумот нест мешавад ва баргардондан мумкин нест.\nБарои тасдиқ калимаи ТОЗА-ро нависед:');
@@ -1446,7 +1509,7 @@ setInterval(() => { if(S.me && !document.hidden && $('sheetWrap').classList.cont
   if(DEMO) $('demoBar').classList.remove('hidden');
   buildPad(); drawDots();
   if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  try{ S.me = await DB.me(); }catch(e){ S.me = null; }
+  try{ S.me = await DB.me(); }catch(e){ S.me = null; if(e instanceof DeviceError) setTimeout(() => { $('lockErr').textContent = e.message; }, 50); }
   if(S.me && S.me.role === 'owner'){ await DB.signOut(); S.me = null; } // кабинет ҳар дафъа бо код
   if(S.me) enterApp(); else showLock(false);
 })();
