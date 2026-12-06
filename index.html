@@ -421,6 +421,17 @@ const RU = [
   ['Тасдиқ шуд', 'Подтверждено'], ['Манъ шуд', 'Заблокировано'], ['Интизор', 'Ожидает'],
   ['Тасдиқ', 'Подтвердить'], ['Манъ', 'Блок'],
   ['барнома', 'приложение'], ['браузер', 'браузер'],
+  ['Ҳар харид, фурӯш ва хароҷоти шогирд ба Telegram-и шумо меояд.', 'Каждая покупка, продажа и расход ученика придёт вам в Telegram.'],
+  ['Танзим кардан', 'Настроить'], ['Telegram пайваст аст', 'Telegram подключён'],
+  ['Дар Telegram', 'В Telegram'], ['ном диҳед', 'дайте имя'], ['токен нусха кунед', 'скопируйте токен'],
+  ['Ба боти нав гузаред ва', 'Откройте нового бота и нажмите'], ['пахш кунед', ''],
+  ['Токенро дар ин ҷо гузоред ва', 'Вставьте токен сюда и нажмите'],
+  ['Пайваст мешавад…', 'Подключение…'], ['Пайваст', 'Подключить'],
+  ['Токен нодуруст аст. Он ба 123456789:AA… монанд аст.', 'Неверный токен. Он похож на 123456789:AA…'],
+  ['Тайёр! Дар Telegram паёми санҷишӣ омад.', 'Готово! В Telegram пришло тестовое сообщение.'],
+  ['Токен дуруст, аммо ба бот Start пахш накардаед. Ба бот /start нависед ва боз «Пайваст» пахш кунед (токенро боз гузоред).', 'Токен верный, но вы не нажали Start в боте. Напишите боту /start и снова нажмите «Подключить» (вставьте токен ещё раз).'],
+  ['Токен нодуруст аст. Аз BotFather боз нусха кунед.', 'Неверный токен. Скопируйте заново из BotFather.'],
+  ['Telegram ҷавоб надод. Баъд аз як дақиқа боз кӯшиш кунед.', 'Telegram не ответил. Попробуйте через минуту.'],
   // Калимаҳои кӯтоҳ
   ['Фоидаи', 'Прибыль'], ['Фоида', 'Прибыль'], ['фоида', 'прибыль'],
   ['Хароҷот', 'Расходы'], ['хароҷот', 'расходы'],
@@ -621,6 +632,7 @@ function makeSupabaseDB(){
       const steps = [['shop_cash', 'id'], ['shop_photos', 'id'], ['shop_items', 'id'], ['shop_days', 'day'], ['shop_log', 'id']];
       for(const [t, col] of steps){ const { error } = await sb.from(t).delete().not(col, 'is', null); if(error) throw error; }
     },
+    async rpc(fn, args){ const { data, error } = await sb.rpc(fn, args || {}); if(error) throw error; return data; },
     async devices(){ const { data, error } = await sb.from('shop_devices').select('*').order('created_at', {ascending:false}); if(error) throw error; return data; },
     async setDevice(id, status){ const { error } = await sb.from('shop_devices').update({ status, decided_at: new Date().toISOString() }).eq('id', id); if(error) throw error; },
     async log(limit = 150){ const { data, error } = await sb.from('shop_log').select('*').order('changed_at', {ascending:false}).limit(limit); if(error) throw error; return data; }
@@ -673,6 +685,7 @@ function makeDemoDB(){
     async photoUrls(paths){ const m = {}; paths.forEach(p => m[p] = p); return m; },
     async deletePhoto(p){ st.photos = st.photos.filter(x => x.id !== p.id); save(); },
     async log(){ return st.log.slice(0, 150); },
+    async rpc(fn){ if(fn === 'shop_tg_status') return { token: !!st.tg, chat: !!st.tg }; if(fn === 'shop_set_tg'){ st.tg = 1; return {ok:true}; } if(fn === 'shop_tg_link_start') return 1; if(fn === 'shop_tg_link_finish') return 'ok'; },
     async devices(){ return st.devices || (st.devices = [{ id: 'd1', email: CFG.OWNER_EMAIL, label: 'iPhone · Safari барнома', status: 'approved', created_at: now(), last_seen: now() }, { id: 'd2', email: CFG.SELLER_EMAIL, label: 'Android · Chrome браузер', status: 'pending', created_at: now(), last_seen: now() }]); },
     async setDevice(id, status){ const d = (st.devices || []).find(x => x.id === id); if(d) d.status = status; },
     async wipe(){ st = { ...load(), items: [], cash: [], days: [], photos: [], log: [] }; save(); }
@@ -1132,6 +1145,7 @@ function viewCabinet(){
   h += `<div class="card"><h3>📷 Витрина — 7 рӯзи охир</h3></div>`;
   const wk = addDays(today(), -6);
   h += photoGallery(S.photos.filter(p => p.day >= wk).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
+  h += `<div class="card"><h3>✈️ Telegram</h3><p class="small muted" style="margin-bottom:10px">Ҳар харид, фурӯш ва хароҷоти шогирд ба Telegram-и шумо меояд.</p><div id="tgBox"><button class="btn line" data-a="tg">Танзим кардан</button></div></div>`;
   h += `<div class="card"><h3>📱 Дастгоҳҳо</h3><p class="small muted" style="margin-bottom:10px">Танҳо телефонҳои тасдиқшуда ворид мешаванд — ҳатто агар касе кодро донад.</p><button class="btn line" data-a="devices">Нишон додан</button><div id="devBox"></div></div>`;
   h += `<div class="card"><h3>🕵️ Таърихи тағйиротҳо</h3><p class="small muted" style="margin-bottom:10px">Ҳар тағйир, нест кардан ва бекор кардани фурӯш дар ин ҷо навишта мешавад.</p><button class="btn line" data-a="log">Нишон додан</button><div id="logBox"></div></div>`;
   h += `<div class="card" style="border:1.5px solid #F5C2BC"><h3>🗑 Тоза кардан</h3>
@@ -1149,6 +1163,33 @@ function imeiResults(){
 }
 const ACT = { edit: 'иваз кард', delete: 'нест кард', restore: 'баргардонд', sell: 'фурӯхт', unsell: 'фурӯшро бекор кард', purge: 'пурра нест кард' };
 const FIELD = { model:'Модел', imei:'IMEI', buy_price:'Нархи харид', bought_day:'Рӯзи харид', supplier:'Аз кӣ', sell_price:'Нархи фурӯш', sold_day:'Рӯзи фурӯш', customer:'Харидор', customer_phone:'Телефон', amount:'Маблағ', note:'Эзоҳ', sale_note:'Эзоҳ', day:'Рӯз', cash_counted:'Шумурда шуд' };
+async function showTg(){
+  const box = $('tgBox'); box.innerHTML = '<div class="empty">...</div>';
+  let st;
+  try{ st = await DB.rpc('shop_tg_status'); }catch(e){ box.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; }
+  box.innerHTML = `${st && st.chat ? '<div class="banner" style="justify-content:center;margin-bottom:10px">✅ Telegram пайваст аст</div>' : ''}
+    <ol class="small" style="margin:0 0 10px 18px;line-height:1.6">
+      <li>Дар Telegram <b>@BotFather</b> → <b>/newbot</b> → ном диҳед → токен нусха кунед</li>
+      <li>Ба боти нав гузаред ва <b>Start</b> пахш кунед</li>
+      <li>Токенро дар ин ҷо гузоред ва <b>Пайваст</b> пахш кунед</li></ol>
+    <input class="search" id="tgTok" placeholder="123456789:AA…" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin:0 0 8px">
+    <button class="btn gold" id="tgGo">✈️ Пайваст</button><div id="tgMsg" class="small" style="margin-top:8px"></div>`;
+  $('tgGo').onclick = async () => {
+    const tok = $('tgTok').value.trim(), msg = $('tgMsg');
+    if(!/^\d+:[\w-]{20,}$/.test(tok)) { msg.textContent = 'Токен нодуруст аст. Он ба 123456789:AA… монанд аст.'; return; }
+    $('tgGo').disabled = true; msg.textContent = '⏳ Пайваст мешавад…';
+    try{
+      await DB.rpc('shop_set_tg', { p_token: tok }); $('tgTok').value = '';
+      const req = await DB.rpc('shop_tg_link_start');
+      let r = 'wait';
+      for(let i = 0; i < 8 && r === 'wait'; i++){ await new Promise(z => setTimeout(z, 1500)); r = await DB.rpc('shop_tg_link_finish', { p_req: req }); }
+      msg.textContent = r === 'ok' ? '✅ Тайёр! Дар Telegram паёми санҷишӣ омад.'
+        : r === 'nostart' ? '⚠️ Токен дуруст, аммо ба бот Start пахш накардаед. Ба бот /start нависед ва боз «Пайваст» пахш кунед (токенро боз гузоред).'
+        : r === 'badtoken' ? '❌ Токен нодуруст аст. Аз BotFather боз нусха кунед.' : '⚠️ Telegram ҷавоб надод. Баъд аз як дақиқа боз кӯшиш кунед.';
+    }catch(e){ msg.textContent = errMsg(e); }
+    $('tgGo').disabled = false;
+  };
+}
 async function showDevices(){
   const box = $('devBox'); box.innerHTML = '<div class="empty">...</div>';
   try{
@@ -1455,6 +1496,7 @@ document.addEventListener('click', async e => {
     else if(k === 'csv') exportCSV();
     else if(k === 'log') showLog();
     else if(k === 'devices') showDevices();
+    else if(k === 'tg') showTg();
     else if(k === 'wipe'){
       if(!isOwner()) return;
       const w = prompt('Ҳамаи маълумот нест мешавад ва баргардондан мумкин нест.\nБарои тасдиқ калимаи ТОЗА-ро нависед:');
