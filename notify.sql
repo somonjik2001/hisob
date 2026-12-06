@@ -1,5 +1,5 @@
 -- =====================================================================
--- Ҳисоб — паём ба WhatsApp-и соҳиб (тавассути CallMeBot, ройгон)
+-- Ҳисоб — паём ба Telegram ва/ё WhatsApp-и соҳиб (ройгон)
 -- Ҳар вақте ки ШОГИРД харид, фурӯш, хароҷот, нест кардан, пӯшидани рӯз
 -- ё сурати витрина сабт мекунад, ба WhatsApp-и шумо паём меояд.
 -- Амалҳои худи соҳиб паём намефиристанд.
@@ -13,10 +13,14 @@ create extension if not exists pg_net;
 -- Танзимот: рақам ва калид. Ҳеҷ кас аз барнома инро хонда наметавонад.
 create table if not exists public.shop_notify (
   id      int primary key default 1 check (id = 1),
-  phone   text not null,
-  apikey  text not null,
+  phone   text,
+  apikey  text,
   enabled boolean not null default true
 );
+alter table public.shop_notify alter column phone drop not null;
+alter table public.shop_notify alter column apikey drop not null;
+alter table public.shop_notify add column if not exists tg_token text;
+alter table public.shop_notify add column if not exists tg_chat  text;
 alter table public.shop_notify enable row level security;
 revoke all on public.shop_notify from anon, authenticated;
 
@@ -31,10 +35,19 @@ declare c record;
 begin
   select * into c from public.shop_notify where id = 1 and enabled;
   if not found then return; end if;
-  perform net.http_get(
-    url    := 'https://api.callmebot.com/whatsapp.php',
-    params := jsonb_build_object('phone', c.phone, 'text', msg, 'apikey', c.apikey)
-  );
+  if coalesce(c.tg_token, '') <> '' and coalesce(c.tg_chat, '') <> '' then
+    perform net.http_post(
+      url     := 'https://api.telegram.org/bot' || c.tg_token || '/sendMessage',
+      body    := jsonb_build_object('chat_id', c.tg_chat, 'text', msg),
+      headers := '{"Content-Type": "application/json"}'::jsonb
+    );
+  end if;
+  if coalesce(c.phone, '') <> '' and coalesce(c.apikey, '') <> '' then
+    perform net.http_get(
+      url    := 'https://api.callmebot.com/whatsapp.php',
+      params := jsonb_build_object('phone', c.phone, 'text', msg, 'apikey', c.apikey)
+    );
+  end if;
 exception when others then
   null; -- паём нарафт — сабт бояд ҳамеша захира шавад
 end $$;
@@ -98,12 +111,15 @@ create trigger shop_photos_wa after insert on public.shop_photos
   for each row execute function public.shop_wa_trg();
 
 -- =====================================================================
--- 2) РАҚАМ ВА КАЛИДИ ХУДРО ГУЗОРЕД ва танҳо ин сатрро иҷро кунед:
---    рақам бо + ва коди кишвар, масалан +447700900123
+-- TELEGRAM: токени ботро аз @BotFather гузоред (chat_id-ро Claude худ меёбад):
+--   update public.shop_notify set tg_token = 'ТОКЕН';   -- агар сатр набошад:
+--   insert into public.shop_notify (id, tg_token) values (1, 'ТОКЕН')
+--     on conflict (id) do update set tg_token = excluded.tg_token, enabled = true;
 --
--- insert into public.shop_notify (id, phone, apikey) values (1, '+44XXXXXXXXXX', 'КАЛИД')
---   on conflict (id) do update set phone = excluded.phone, apikey = excluded.apikey, enabled = true;
+-- WHATSAPP (CallMeBot):
+--   insert into public.shop_notify (id, phone, apikey) values (1, '+44XXXXXXXXXX', 'КАЛИД')
+--     on conflict (id) do update set phone = excluded.phone, apikey = excluded.apikey, enabled = true;
 --
--- Санҷиш (паёми озмоишӣ):   select public.shop_wa('Ҳисоб: санҷиш ✅');
--- Хомӯш кардан:             update public.shop_notify set enabled = false;
+-- Санҷиш:      select public.shop_wa('Ҳисоб: санҷиш ✅');
+-- Хомӯш:       update public.shop_notify set enabled = false;
 -- =====================================================================
