@@ -1210,7 +1210,9 @@ function viewCabinet(){
   h += `<div class="card"><h3>📷 Витрина — 7 рӯзи охир</h3></div>`;
   const wk = addDays(today(), -6);
   h += photoGallery(S.photos.filter(p => p.day >= wk).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
-  h += bio.get(S.me.email) ? `<div class="card"><h3>🙂 Face ID / изи ангушт</h3><p class="small muted" style="margin-bottom:10px">Дар ҳамин дастгоҳ фаъол аст.</p><button class="btn line" data-a="bioOff">Хомӯш кардан</button></div>` : '';
+  h += `<div class="card"><h3>🙂 Face ID / изи ангушт</h3>${bio.get(S.me.email)
+    ? '<p class="small muted" style="margin-bottom:10px">Дар ҳамин дастгоҳ фаъол аст.</p><button class="btn line" data-a="bioOff">Хомӯш кардан</button>'
+    : '<p class="small muted" style="margin-bottom:10px">Даромадан бо Face ID ё изи ангушт — бе код.</p><button class="btn gold" data-a="bioOn">🙂 Фаъол кардан</button>'}</div>`;
   h += `<div class="card"><h3>✈️ Telegram</h3><p class="small muted" style="margin-bottom:10px">Ҳар харид, фурӯш ва хароҷоти шогирд ба Telegram-и шумо меояд.</p><div id="tgBox"><button class="btn line" data-a="tg">Танзим кардан</button></div></div>`;
   h += `<div class="card"><h3>📱 Дастгоҳҳо</h3><p class="small muted" style="margin-bottom:10px">Танҳо телефонҳои тасдиқшуда ворид мешаванд — ҳатто агар касе кодро донад.</p><button class="btn line" data-a="devices">Нишон додан</button><div id="devBox"></div></div>`;
   h += `<div class="card"><h3>🕵️ Таърихи тағйиротҳо</h3><p class="small muted" style="margin-bottom:10px">Ҳар тағйир, нест кардан ва бекор кардани фурӯш дар ин ҷо навишта мешавад.</p><button class="btn line" data-a="log">Нишон додан</button><div id="logBox"></div></div>`;
@@ -1563,6 +1565,7 @@ document.addEventListener('click', async e => {
     else if(k === 'log') showLog();
     else if(k === 'devices') showDevices();
     else if(k === 'tg') showTg();
+    else if(k === 'bioOn'){ (async () => { if(!(await bio.supported())) return toast('Дар ин дастгоҳ Face ID / изи ангушт нест ё танзим нашудааст', 4000); try{ await bio.enable(S.me); toast('✅ Face ID / изи ангушт фаъол шуд'); renderMain(); }catch(e){ if(e && e.name !== 'NotAllowedError') toast(errMsg(e), 4000); } })(); }
     else if(k === 'bioOff'){ bio.set(S.me.email, null); try{ localStorage.removeItem('hisob-bio-no-' + S.me.email); }catch(e){} toast('Face ID хомӯш шуд'); renderMain(); }
     else if(k === 'wipe'){
       if(!isOwner()) return;
