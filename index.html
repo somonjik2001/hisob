@@ -43,6 +43,7 @@ input,select,textarea{font:inherit;color:inherit}
 .pad button{height:76px;border-radius:50%;background:rgba(255,255,255,.08);font-size:28px;color:#fff;border:1px solid rgba(255,255,255,.12)}
 .pad button:active{background:rgba(226,194,122,.35)}
 .pad .ok{background:var(--gold);color:var(--navy);font-size:17px;font-weight:700}
+.bio-btn{margin-top:20px;padding:12px 22px;border-radius:24px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);color:#fff;font-size:16px;font-weight:600}
 .lock-cancel{margin-top:22px;color:#B3BED0;font-size:14px;text-decoration:underline}
 
 /* App */
@@ -181,6 +182,7 @@ details summary{cursor:pointer;list-style:none}
   <div class="dots" id="dots"></div>
   <div class="lock-err" id="lockErr"></div>
   <div class="pad" id="pad"></div>
+  <button class="bio-btn hidden" id="bioBtn">🙂 Face ID / изи ангушт</button>
   <button class="lock-cancel hidden" id="lockCancel">Бекор кардан</button>
 </section>
 
@@ -433,6 +435,10 @@ const RU = [
   ['Токен дуруст, аммо ба бот Start пахш накардаед. Ба бот /start нависед ва боз «Пайваст» пахш кунед (токенро боз гузоред).', 'Токен верный, но вы не нажали Start в боте. Напишите боту /start и снова нажмите «Подключить» (вставьте токен ещё раз).'],
   ['Токен нодуруст аст. Аз BotFather боз нусха кунед.', 'Неверный токен. Скопируйте заново из BotFather.'],
   ['Telegram ҷавоб надод. Баъд аз як дақиқа боз кӯшиш кунед.', 'Telegram не ответил. Попробуйте через минуту.'],
+  ['Face ID / изи ангушт фаъол шуд', 'Face ID / отпечаток включён'],
+  ['Face ID / изи ангушт', 'Face ID / отпечаток'], ['Face ID хомӯш шуд', 'Face ID выключен'],
+  ['Даромадан бо Face ID ё изи ангушт — бе код.', 'Вход по Face ID или отпечатку — без кода.'], ['Фаъол', 'Включить'],
+  ['Дар ҳамин дастгоҳ фаъол аст.', 'Включён на этом устройстве.'], ['Хомӯш кардан', 'Выключить'],
   // Калимаҳои кӯтоҳ
   ['Фоидаи', 'Прибыль'], ['Фоида', 'Прибыль'], ['фоида', 'прибыль'],
   ['Хароҷот', 'Расходы'], ['хароҷот', 'расходы'],
@@ -826,12 +832,69 @@ const STORAGE = ['64GB', '128GB', '256GB', '512GB', '1TB'];
    ЭКРАНИ КОД
    ===================================================================== */
 let code = '';
+/* ---- Face ID / изи ангушт (WebAuthn, дар худи дастгоҳ) ---- */
+const BIO_KEY = 'hisob-bio';
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+const bio = {
+  _all(){ try{ return JSON.parse(localStorage.getItem(BIO_KEY) || '{}'); }catch(e){ return {}; } },
+  get(email){ return this._all()[email] || null; },
+  set(email, id){ const a = this._all(); if(id) a[email] = id; else delete a[email]; try{ localStorage.setItem(BIO_KEY, JSON.stringify(a)); }catch(e){} },
+  async supported(){
+    if(DEMO) return true;
+    try{ return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); }catch(e){ return false; }
+  },
+  async enable(m){
+    if(DEMO){ this.set(m.email, 'demo'); return; }
+    const c = await navigator.credentials.create({ publicKey: {
+      challenge: rnd(32), rp: { name: 'Ҳисоб' },
+      user: { id: rnd(16), name: m.name || 'hisob', displayName: m.name || 'Ҳисоб' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
+      timeout: 60000, attestation: 'none' } });
+    this.set(m.email, b64u(c.rawId));
+  },
+  async check(email){
+    const id = this.get(email); if(!id) return false;
+    if(DEMO) return true;
+    const a = await navigator.credentials.get({ publicKey: {
+      challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: unb64u(id) }], userVerification: 'required', timeout: 60000 } });
+    return !!a;
+  }
+};
+// Қулф бе баромадан: агар Face ID фаъол бошад, сессия мемонад ва танҳо экран қулф мешавад
+function lockApp(){
+  if(S.me && bio.get(S.me.email)){ S.bioMe = S.me; S.me = null; S.tab = 'today'; closeSheet(); showLock(false); return true; }
+  return false;
+}
+async function tryBio(){
+  if(!S.bioMe) return;
+  $('lockErr').textContent = '';
+  try{
+    if(await bio.check(S.bioMe.email)){ S.me = S.bioMe; S.bioMe = null; lastAct = Date.now(); await enterApp(); }
+  }catch(e){ if(e && e.name !== 'NotAllowedError' && e.name !== 'AbortError') $('lockErr').textContent = errMsg(e); }
+}
+$('bioBtn').onclick = tryBio;
+async function bioOffer(){
+  const box = $('bioOffer'); if(!box || !S.me || bio.get(S.me.email)) return;
+  try{ if(localStorage.getItem('hisob-bio-no-' + S.me.email)) return; }catch(e){}
+  if(!(await bio.supported())) return;
+  box.innerHTML = `<div class="banner"><span style="font-size:22px">🙂</span><div style="flex:1">Даромадан бо Face ID ё изи ангушт — бе код.</div><button class="btn sm gold" id="bioOn">Фаъол</button><button class="btn sm line" id="bioNo">✕</button></div>`;
+  $('bioOn').onclick = async () => {
+    try{ await bio.enable(S.me); box.innerHTML = ''; toast('✅ Face ID / изи ангушт фаъол шуд'); }
+    catch(e){ if(e && e.name !== 'NotAllowedError') toast(errMsg(e), 4000); }
+  };
+  $('bioNo').onclick = () => { try{ localStorage.setItem('hisob-bio-no-' + S.me.email, '1'); }catch(e){} box.innerHTML = ''; };
+}
 function showLock(forOwner){
   S.pendingOwner = !!forOwner;
   code = ''; drawDots(); $('lockErr').textContent = '';
   $('lockSub').textContent = forOwner ? '🔒 Кабинети махфӣ — коди соҳиб' : 'Кодро ворид кунед';
   $('lockCancel').classList.toggle('hidden', !forOwner);
+  $('bioBtn').classList.toggle('hidden', !S.bioMe || forOwner);
   $('lock').classList.remove('hidden'); $('app').classList.add('hidden');
+  if(S.bioMe && !forOwner) setTimeout(tryBio, 300);
 }
 function drawDots(){ const n = Math.max(6, code.length); $('dots').innerHTML = Array.from({length: n}, (_, i) => `<span class="${i < code.length ? 'on' : ''}"></span>`).join(''); }
 function buildPad(){
@@ -855,7 +918,7 @@ async function key(k){
   loading(true);
   try{
     const m = await DB.signIn(code);
-    S.me = m; code = '';
+    S.me = m; S.bioMe = null; code = '';
     if(S.pendingOwner && m.role !== 'owner'){ $('lockErr').textContent = 'Ин коди соҳиб нест'; drawDots(); return; }
     if(m.role === 'owner' && S.pendingOwner) S.tab = 'cabinet';
     await enterApp();
@@ -886,7 +949,7 @@ function drawHeader(){
   $('hLock').textContent = isOwner() ? '🔒 Қулф' : 'Баромадан';
 }
 $('hLock').onclick = async () => {
-  if(isOwner()){ await DB.signOut(); S.me = null; S.tab = 'today'; showLock(false); toast('Кабинет қулф шуд'); }
+  if(isOwner()){ if(!lockApp()){ await DB.signOut(); S.me = null; S.tab = 'today'; showLock(false); } toast('Кабинет қулф шуд'); }
   else if(confirm('Аз барнома бароед? Баъд бояд кодро боз ворид кунед.')){ await DB.signOut(); S.me = null; S.tab = 'today'; showLock(false); }
 };
 const TABS = [['today', '📋', 'Рӯз'], ['stock', '📦', 'Анбор'], ['photos', '📷', 'Витрина'], ['cabinet', '🔐', 'Кабинет']];
@@ -908,7 +971,7 @@ function renderMain(){
   $('dPrev').disabled = S.day <= CFG.START; $('dPrev').style.opacity = S.day <= CFG.START ? .3 : 1;
   $('dNext').disabled = S.day >= today(); $('dNext').style.opacity = S.day >= today() ? .3 : 1;
   const m = $('main');
-  if(S.tab === 'today') m.innerHTML = viewToday();
+  if(S.tab === 'today'){ m.innerHTML = viewToday(); bioOffer(); }
   else if(S.tab === 'stock') m.innerHTML = viewStock();
   else if(S.tab === 'photos'){ m.innerHTML = viewPhotos(); loadPhotoUrls(); }
   else if(S.tab === 'cabinet'){ m.innerHTML = isOwner() ? viewCabinet() : ''; if(isOwner()) loadPhotoUrls(); }
@@ -928,7 +991,7 @@ function moneyCard(m, title){
 }
 function viewToday(){
   const d = S.day, s = dayStats(d);
-  let h = '';
+  let h = '<div id="bioOffer"></div>';
   if(!S.cash.some(c => alive(c) && c.kind === 'cash_in')){
     h += `<div class="card setup"><h3>👋 Оғози кор</h3>
       <p class="small muted" style="margin-bottom:10px">Бо чанд пул кор сар мекунед? (масалан 50 000). Ин пул <b>касса</b> мешавад.</p>
@@ -1147,6 +1210,7 @@ function viewCabinet(){
   h += `<div class="card"><h3>📷 Витрина — 7 рӯзи охир</h3></div>`;
   const wk = addDays(today(), -6);
   h += photoGallery(S.photos.filter(p => p.day >= wk).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
+  h += bio.get(S.me.email) ? `<div class="card"><h3>🙂 Face ID / изи ангушт</h3><p class="small muted" style="margin-bottom:10px">Дар ҳамин дастгоҳ фаъол аст.</p><button class="btn line" data-a="bioOff">Хомӯш кардан</button></div>` : '';
   h += `<div class="card"><h3>✈️ Telegram</h3><p class="small muted" style="margin-bottom:10px">Ҳар харид, фурӯш ва хароҷоти шогирд ба Telegram-и шумо меояд.</p><div id="tgBox"><button class="btn line" data-a="tg">Танзим кардан</button></div></div>`;
   h += `<div class="card"><h3>📱 Дастгоҳҳо</h3><p class="small muted" style="margin-bottom:10px">Танҳо телефонҳои тасдиқшуда ворид мешаванд — ҳатто агар касе кодро донад.</p><button class="btn line" data-a="devices">Нишон додан</button><div id="devBox"></div></div>`;
   h += `<div class="card"><h3>🕵️ Таърихи тағйиротҳо</h3><p class="small muted" style="margin-bottom:10px">Ҳар тағйир, нест кардан ва бекор кардани фурӯш дар ин ҷо навишта мешавад.</p><button class="btn line" data-a="log">Нишон додан</button><div id="logBox"></div></div>`;
@@ -1499,6 +1563,7 @@ document.addEventListener('click', async e => {
     else if(k === 'log') showLog();
     else if(k === 'devices') showDevices();
     else if(k === 'tg') showTg();
+    else if(k === 'bioOff'){ bio.set(S.me.email, null); try{ localStorage.removeItem('hisob-bio-no-' + S.me.email); }catch(e){} toast('Face ID хомӯш шуд'); renderMain(); }
     else if(k === 'wipe'){
       if(!isOwner()) return;
       const w = prompt('Ҳамаи маълумот нест мешавад ва баргардондан мумкин нест.\nБарои тасдиқ калимаи ТОЗА-ро нависед:');
@@ -1542,7 +1607,7 @@ let lastAct = Date.now();
 function armOwnerLock(){
   clearInterval(armOwnerLock._t);
   armOwnerLock._t = setInterval(async () => {
-    if(isOwner() && Date.now() - lastAct > CFG.OWNER_LOCK_MIN * 60000){ await DB.signOut(); S.me = null; S.tab = 'today'; closeSheet(); showLock(false); }
+    if(isOwner() && Date.now() - lastAct > CFG.OWNER_LOCK_MIN * 60000){ if(!lockApp()){ await DB.signOut(); S.me = null; S.tab = 'today'; closeSheet(); showLock(false); } }
   }, 30000);
 }
 document.addEventListener('visibilitychange', () => { if(!document.hidden && S.me) refresh(true); });
@@ -1554,7 +1619,8 @@ setInterval(() => { if(S.me && !document.hidden && $('sheetWrap').classList.cont
   buildPad(); drawDots();
   if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   try{ S.me = await DB.me(); }catch(e){ S.me = null; if(e instanceof DeviceError) setTimeout(() => { $('lockErr').textContent = e.message; }, 50); }
-  if(S.me && S.me.role === 'owner'){ await DB.signOut(); S.me = null; } // кабинет ҳар дафъа бо код
+  if(S.me && bio.get(S.me.email)){ S.bioMe = S.me; S.me = null; }       // Face ID / изи ангушт
+  else if(S.me && S.me.role === 'owner'){ await DB.signOut(); S.me = null; } // кабинет ҳар дафъа бо код
   if(S.me) enterApp(); else showLock(false);
 })();
 </script>
