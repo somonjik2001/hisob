@@ -223,7 +223,8 @@ const CFG = {
   CUR: "сом.",
   EDIT_HOURS: 12,          // шогирд то чанд соат сабташро иваз карда метавонад
   OWNER_LOCK_MIN: 15,      // кабинети соҳиб баъд аз чанд дақиқа худ қулф мешавад
-  PHOTO_HOUR: 18           // аз соати чанд хотиррасонии сурати витрина
+  PHOTO_HOUR: 18,          // аз соати чанд хотиррасонии сурати витрина
+  START: "2026-12-01"       // барнома санаҳои пеш аз инро нишон намедиҳад
 };
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -895,7 +896,7 @@ function drawNav(){
     `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}"><span class="i">${i}</span>${l}${k === 'photos' && needPhoto ? '<span class="dot"></span>' : ''}</button>`).join('');
 }
 $('nav').onclick = e => { const b = e.target.closest('button'); if(!b) return; S.tab = b.dataset.t; drawNav(); renderMain(); window.scrollTo(0, 0); };
-function setDay(d){ if(d > today()) d = today(); S.day = d; renderMain(); }
+function setDay(d){ if(d > today()) d = today(); if(d < CFG.START) d = CFG.START; S.day = d; renderMain(); }
 $('dPrev').onclick = () => setDay(addDays(S.day, -1));
 $('dNext').onclick = () => setDay(addDays(S.day, 1));
 $('dInput').onchange = e => { if(e.target.value) setDay(e.target.value); };
@@ -903,7 +904,8 @@ $('dInput').onchange = e => { if(e.target.value) setDay(e.target.value); };
 function renderMain(){
   if(!S.me) return;
   $('daybar').classList.toggle('hidden', S.tab !== 'today');
-  $('dLabel').textContent = dayLabel(S.day); $('dInput').value = S.day; $('dInput').max = today();
+  $('dLabel').textContent = dayLabel(S.day); $('dInput').value = S.day; $('dInput').max = today(); $('dInput').min = CFG.START;
+  $('dPrev').disabled = S.day <= CFG.START; $('dPrev').style.opacity = S.day <= CFG.START ? .3 : 1;
   $('dNext').disabled = S.day >= today(); $('dNext').style.opacity = S.day >= today() ? .3 : 1;
   const m = $('main');
   if(S.tab === 'today') m.innerHTML = viewToday();
@@ -1087,7 +1089,7 @@ function firstDay(){
 }
 function monthStats(m){
   const t = today(), f = firstDay();
-  const days = monthDays(m).filter(d => d <= t);
+  const days = monthDays(m).filter(d => d <= t && d >= CFG.START);
   const rows = days.map(d => ({ d, ...dayStats(d) }));
   const tot = k => rows.reduce((a, r) => a + r[k], 0);
   const last = days.length ? days[days.length - 1] : `${m}-01`;
@@ -1102,7 +1104,7 @@ function viewCabinet(){
   const m = S.month, ms = monthStats(m), prev = monthStats(addMonths(m, -1));
   const cmp = (a, b) => b ? `<span class="${cls(a - b)}">${a >= b ? '▲' : '▼'} ${Math.abs(Math.round((a - b) / Math.abs(b) * 100))}%</span> аз моҳи гузашта` : '';
   let h = `<div class="card" style="display:flex;align-items:center;gap:8px;padding:10px">
-    <button class="btn sm line" data-m="-1">‹</button><div style="flex:1;text-align:center;font-weight:700;font-size:17px">${monthLabel(m)}</div>
+    <button class="btn sm line" data-m="-1" ${m <= CFG.START.slice(0,7) ? 'disabled' : ''}>‹</button><div style="flex:1;text-align:center;font-weight:700;font-size:17px">${monthLabel(m)}</div>
     <button class="btn sm line" data-m="1" ${m >= today().slice(0,7) ? 'disabled' : ''}>›</button></div>`;
   if(ms.shortage < 0 || ms.notClosed || ms.noPhoto)
     h += `<div class="banner r"><span style="font-size:20px">⚠️</span><div>${ms.shortage < 0 ? `Камбуди пул: <b>${fmt(-ms.shortage)}</b><br>` : ''}${ms.notClosed ? `${ms.notClosed} рӯз пӯшида нашуд<br>` : ''}${ms.noPhoto ? `${ms.noPhoto} рӯз бе сурати витрина` : ''}</div></div>`;
