@@ -130,7 +130,8 @@ end $$;
 revoke all on function public.shop_tg_poll() from public, anon, authenticated;
 
 -- Ҳисоботи рӯз
-create or replace function public.shop_daily_report(p_day date default null) returns void
+drop function if exists public.shop_daily_report(date);
+create or replace function public.shop_daily_report(p_day date default null, p_note text default '', p_head text default '') returns void
 language plpgsql security definer set search_path = public as $$
 declare d date := coalesce(p_day, (now() at time zone 'Asia/Dushanbe')::date);
   nb int; sb numeric; ns int; rev numeric; prof numeric; loss numeric; exp numeric; toown numeric;
@@ -156,7 +157,7 @@ begin
   select * into dy from shop_days where day = d;
   select count(*) into ph from shop_photos where day = d;
 
-  m := '📊 Ҳисоботи ' || to_char(d, 'DD.MM.YYYY') || E'\n\n' ||
+  m := p_head || '📊 Ҳисоботи ' || to_char(d, 'DD.MM.YYYY') || E'\n\n' ||
        '📥 Харид: ' || nb || ' дона · ' || shop_money(sb) || E'\n' ||
        '💰 Фурӯш: ' || ns || ' дона · ' || shop_money(rev) || E'\n' ||
        '📈 Фоида: +' || shop_money(prof) ||
@@ -174,13 +175,25 @@ begin
                       then case when dy.cash_counted < kassa + profit_all then E'\n❗ Камбуд: ' else E'\n➕ Зиёдатӣ: ' end
                            || shop_money(abs(dy.cash_counted - (kassa + profit_all)))
                       else ' ✓' end end ||
+       case when coalesce(p_note, '') <> '' then E'\n📝 ' || p_note else '' end ||
        E'\n' || case when ph > 0 then '📷 Сурати витрина ҳаст' else '📷 Сурати витрина нест' end ||
        case when old > 0 then E'\n⏳ ' || old || ' телефон зиёда аз 30 рӯз дар анбор' else '' end;
   perform public.shop_tg(m);
 end $$;
-revoke all on function public.shop_daily_report(date) from public, anon, authenticated;
+revoke all on function public.shop_daily_report(date, text, text) from public, anon, authenticated;
 
--- Ҷадвал: ҳисобот ҳар шаб 21:00 (Душанбе = 16:00 UTC); бот ҳар 15 сония
-select cron.unschedule(jobid) from cron.job where jobname in ('hisob-report', 'hisob-tg-poll');
-select cron.schedule('hisob-report', '0 16 * * *', $$select public.shop_daily_report()$$);
+-- Соати 23:00: агар рӯз пӯшида нашуда бошад — огоҳӣ ба соҳиб
+create or replace function public.shop_late_check() returns void
+language plpgsql security definer set search_path = public as $$
+declare d date := (now() at time zone 'Asia/Dushanbe')::date;
+begin
+  if exists (select 1 from shop_days where day = d) then return; end if;  -- аллакай пӯшида, ҳисобот рафтааст
+  perform public.shop_daily_report(d, '', E'⚠️ Соати 23:00 — рӯз ҳанӯз ПӮШИДА НАШУДААСТ!\nВақте шогирд рӯзро пӯшад, ҳисоботи пурра меояд.\n\n');
+end $$;
+revoke all on function public.shop_late_check() from public, anon, authenticated;
+
+-- Ҷадвалҳо
+-- Ҳисобот: вақте ки рӯз пӯшида мешавад (notify.sql). Соати 23:00 (Душанбе = 18:00 UTC) — огоҳӣ, агар пӯшида нашуда бошад.
+select cron.unschedule(jobid) from cron.job where jobname in ('hisob-report', 'hisob-late', 'hisob-tg-poll');
+select cron.schedule('hisob-late', '0 18 * * *', $$select public.shop_late_check()$$);
 select cron.schedule('hisob-tg-poll', '15 seconds', $$select public.shop_tg_poll()$$);

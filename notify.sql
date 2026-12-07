@@ -87,8 +87,12 @@ begin
       m := '🗑 Нест кард: ' || coalesce(new.note, new.kind) || ' (' || public.shop_money(new.amount) || ')';
     end if;
   elsif tg_table_name = 'shop_days' and tg_op = 'INSERT' then
-    m := '🧮 Рӯз пӯшида шуд (' || to_char(new.day, 'DD.MM') || E')\nДар қуттӣ шумурда шуд: ' || public.shop_money(new.cash_counted)
-      || coalesce(E'\n' || nullif(new.note, ''), '');
+    -- рӯз пӯшида шуд → ҳисоботи пурра (shop_daily_report дар telegram.sql)
+    begin
+      perform public.shop_daily_report(new.day, coalesce(nullif(new.note, ''), ''));
+    exception when others then
+      m := '🧮 Рӯз пӯшида шуд (' || to_char(new.day, 'DD.MM') || E')\nДар қуттӣ шумурда шуд: ' || public.shop_money(new.cash_counted);
+    end;
   elsif tg_table_name = 'shop_photos' and tg_op = 'INSERT' then
     m := '📷 Сурати витрина фиристода шуд';
   end if;
