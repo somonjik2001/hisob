@@ -226,6 +226,7 @@ const CFG = {
   EDIT_HOURS: 12,          // шогирд то чанд соат сабташро иваз карда метавонад
   OWNER_LOCK_MIN: 15,      // кабинети соҳиб баъд аз чанд дақиқа худ қулф мешавад
   PHOTO_HOUR: 18,          // аз соати чанд хотиррасонии сурати витрина
+  VAPID: "BG5iDk5iHlEI-PqnY_CtThThWPXG5Dq59dvFiqNwyYwjoYfXLRF80A9vxn7M0j65RV4n7Z8Is8IEIbI9nkk9MkI",
   START: "2026-12-01"       // барнома санаҳои пеш аз инро нишон намедиҳад
 };
 const DEMO = new URLSearchParams(location.search).has('demo');
@@ -425,7 +426,11 @@ const RU = [
   ['Тасдиқ', 'Подтвердить'], ['Манъ', 'Блок'],
   ['барнома', 'приложение'], ['браузер', 'браузер'],
   ['Ҳар харид, фурӯш ва хароҷоти шогирд ба Telegram-и шумо меояд.', 'Каждая покупка, продажа и расход ученика придёт вам в Telegram.'],
-  ['Танзим кардан', 'Настроить'], ['Telegram-и шогирд пайваст аст (хотиррасонӣ 19:00 ва 22:00)', 'Telegram ученика подключён (напоминания 19:00 и 22:00)'], ['Шогирд ҳанӯз Telegram-ро пайваст накардааст', 'Ученик ещё не подключил Telegram'],
+  ['Танзим кардан', 'Настроить'],
+  ['Паёмҳоро фаъол кунед — барнома хотиррасонӣ мефиристад.', 'Включите уведомления — приложение будет присылать напоминания.'],
+  ['Барои гирифтани паёмҳо барномаро аз', 'Чтобы получать уведомления, открывайте приложение с'], ['нишонаи экран', 'иконки на экране'], ['кушоед.', '.'],
+  ['Иҷозат дода нашуд. Дар танзимоти телефон паёмҳоро барои Ҳисоб кушоед.', 'Разрешение не дано. Включите уведомления для Ҳисоб в настройках телефона.'],
+  ['Паёмҳо фаъол шуданд', 'Уведомления включены'], ['Telegram-и шогирд пайваст аст (хотиррасонӣ 19:00 ва 22:00)', 'Telegram ученика подключён (напоминания 19:00 и 22:00)'], ['Шогирд ҳанӯз Telegram-ро пайваст накардааст', 'Ученик ещё не подключил Telegram'],
   ['Telegram-ро пайваст кунед — хотиррасонӣ мегиред (сурат, пӯшидани рӯз).', 'Подключите Telegram — будете получать напоминания (фото, закрытие дня).'],
   ['Дар Telegram', 'В Telegram'], ['-ро пахш кунед, баъд ба барнома баргардед.', ', затем вернитесь в приложение.'], ['Telegram пайваст аст', 'Telegram подключён'],
   ['Дар Telegram', 'В Telegram'], ['ном диҳед', 'дайте имя'], ['токен нусха кунед', 'скопируйте токен'],
@@ -878,8 +883,39 @@ async function tryBio(){
   }catch(e){ if(e && e.name !== 'NotAllowedError' && e.name !== 'AbortError') $('lockErr').textContent = errMsg(e); }
 }
 $('bioBtn').onclick = tryBio;
+/* ---- Паёмҳои худи барнома (push) ---- */
+const isStandalone = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+async function pushSubscribe(){
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if(!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(CFG.VAPID) });
+  await DB.rpc('shop_push_save', { p_sub: sub.toJSON() });
+}
+async function pushOffer(){
+  const box = $('pushOffer'); if(!box || !S.me || DEMO) return;
+  if(!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)){
+    if(/iPhone|iPad/.test(navigator.userAgent) && !isStandalone())
+      box.innerHTML = '<div class="banner"><span style="font-size:22px">🔔</span><div style="flex:1">Барои гирифтани паёмҳо барномаро аз <b>нишонаи экран</b> кушоед.</div></div>';
+    return;
+  }
+  if(pushOffer._ok) return;
+  if(Notification.permission === 'granted'){
+    try{ if(!(await DB.rpc('shop_push_status'))) await pushSubscribe(); pushOffer._ok = true; }catch(e){}
+    return;
+  }
+  if(Notification.permission === 'denied') return;
+  box.innerHTML = `<div class="banner"><span style="font-size:22px">🔔</span><div style="flex:1">Паёмҳоро фаъол кунед — барнома хотиррасонӣ мефиристад.</div><button class="btn sm gold" id="pushOn">Фаъол</button></div>`;
+  $('pushOn').onclick = async () => {
+    try{
+      const p = await Notification.requestPermission();
+      if(p !== 'granted'){ box.innerHTML = ''; return toast('Иҷозат дода нашуд. Дар танзимоти телефон паёмҳоро барои Ҳисоб кушоед.', 4500); }
+      await pushSubscribe(); pushOffer._ok = true; box.innerHTML = ''; toast('🔔 Паёмҳо фаъол шуданд');
+    }catch(e){ toast(errMsg(e), 4500); }
+  };
+}
 async function tgOffer(){
   const box = $('tgOffer'); if(!box || !S.me || isOwner()) return;
+  if('PushManager' in window && 'Notification' in window) return;  // паёмҳои худи барнома кифоя
   if(tgOffer._ok) return;
   let ok; try{ ok = await DB.rpc('shop_tg_seller_status'); }catch(e){ return; }
   if(ok){ tgOffer._ok = true; return; }
@@ -984,7 +1020,7 @@ function renderMain(){
   $('dPrev').disabled = S.day <= CFG.START; $('dPrev').style.opacity = S.day <= CFG.START ? .3 : 1;
   $('dNext').disabled = S.day >= today(); $('dNext').style.opacity = S.day >= today() ? .3 : 1;
   const m = $('main');
-  if(S.tab === 'today'){ m.innerHTML = viewToday(); bioOffer(); tgOffer(); }
+  if(S.tab === 'today'){ m.innerHTML = viewToday(); bioOffer(); tgOffer(); pushOffer(); }
   else if(S.tab === 'stock') m.innerHTML = viewStock();
   else if(S.tab === 'photos'){ m.innerHTML = viewPhotos(); loadPhotoUrls(); }
   else if(S.tab === 'cabinet'){ m.innerHTML = isOwner() ? viewCabinet() : ''; if(isOwner()){ loadPhotoUrls(); DB.rpc('shop_tg_seller_status').then(v => { const e = $('tgSeller'); if(e) e.textContent = v ? '✅ Telegram-и шогирд пайваст аст (хотиррасонӣ 19:00 ва 22:00)' : '⏳ Шогирд ҳанӯз Telegram-ро пайваст накардааст'; }).catch(() => {}); } }
@@ -1004,7 +1040,7 @@ function moneyCard(m, title){
 }
 function viewToday(){
   const d = S.day, s = dayStats(d);
-  let h = '<div id="bioOffer"></div><div id="tgOffer"></div>';
+  let h = '<div id="pushOffer"></div><div id="bioOffer"></div><div id="tgOffer"></div>';
   if(!S.cash.some(c => alive(c) && c.kind === 'cash_in')){
     h += `<div class="card setup"><h3>👋 Оғози кор</h3>
       <p class="small muted" style="margin-bottom:10px">Бо чанд пул кор сар мекунед? (масалан 50 000). Ин пул <b>касса</b> мешавад.</p>
