@@ -425,7 +425,9 @@ const RU = [
   ['Тасдиқ', 'Подтвердить'], ['Манъ', 'Блок'],
   ['барнома', 'приложение'], ['браузер', 'браузер'],
   ['Ҳар харид, фурӯш ва хароҷоти шогирд ба Telegram-и шумо меояд.', 'Каждая покупка, продажа и расход ученика придёт вам в Telegram.'],
-  ['Танзим кардан', 'Настроить'], ['Telegram пайваст аст', 'Telegram подключён'],
+  ['Танзим кардан', 'Настроить'], ['Telegram-и шогирд пайваст аст (хотиррасонӣ 19:00 ва 22:00)', 'Telegram ученика подключён (напоминания 19:00 и 22:00)'], ['Шогирд ҳанӯз Telegram-ро пайваст накардааст', 'Ученик ещё не подключил Telegram'],
+  ['Telegram-ро пайваст кунед — хотиррасонӣ мегиред (сурат, пӯшидани рӯз).', 'Подключите Telegram — будете получать напоминания (фото, закрытие дня).'],
+  ['Дар Telegram', 'В Telegram'], ['-ро пахш кунед, баъд ба барнома баргардед.', ', затем вернитесь в приложение.'], ['Telegram пайваст аст', 'Telegram подключён'],
   ['Дар Telegram', 'В Telegram'], ['ном диҳед', 'дайте имя'], ['токен нусха кунед', 'скопируйте токен'],
   ['Ба боти нав гузаред ва', 'Откройте нового бота и нажмите'], ['пахш кунед', ''],
   ['Токенро дар ин ҷо гузоред ва', 'Вставьте токен сюда и нажмите'],
@@ -692,7 +694,7 @@ function makeDemoDB(){
     async photoUrls(paths){ const m = {}; paths.forEach(p => m[p] = p); return m; },
     async deletePhoto(p){ st.photos = st.photos.filter(x => x.id !== p.id); save(); },
     async log(){ return st.log.slice(0, 150); },
-    async rpc(fn){ if(fn === 'shop_tg_status') return { token: !!st.tg, chat: !!st.tg }; if(fn === 'shop_set_tg'){ st.tg = 1; return {ok:true}; } if(fn === 'shop_tg_link_start') return 1; if(fn === 'shop_tg_link_finish') return 'ok'; },
+    async rpc(fn){ if(fn === 'shop_tg_seller_status') return false; if(fn === 'shop_tg_seller_link') return { url: '#' }; if(fn === 'shop_tg_status') return { token: !!st.tg, chat: !!st.tg }; if(fn === 'shop_set_tg'){ st.tg = 1; return {ok:true}; } if(fn === 'shop_tg_link_start') return 1; if(fn === 'shop_tg_link_finish') return 'ok'; },
     async devices(){ return st.devices || (st.devices = [{ id: 'd1', email: CFG.OWNER_EMAIL, label: 'iPhone · Safari барнома', status: 'approved', created_at: now(), last_seen: now() }, { id: 'd2', email: CFG.SELLER_EMAIL, label: 'Android · Chrome браузер', status: 'pending', created_at: now(), last_seen: now() }]); },
     async setDevice(id, status){ const d = (st.devices || []).find(x => x.id === id); if(d) d.status = status; },
     async wipe(){ st = { ...load(), items: [], cash: [], days: [], photos: [], log: [] }; save(); }
@@ -876,6 +878,17 @@ async function tryBio(){
   }catch(e){ if(e && e.name !== 'NotAllowedError' && e.name !== 'AbortError') $('lockErr').textContent = errMsg(e); }
 }
 $('bioBtn').onclick = tryBio;
+async function tgOffer(){
+  const box = $('tgOffer'); if(!box || !S.me || isOwner()) return;
+  if(tgOffer._ok) return;
+  let ok; try{ ok = await DB.rpc('shop_tg_seller_status'); }catch(e){ return; }
+  if(ok){ tgOffer._ok = true; return; }
+  box.innerHTML = `<div class="banner"><span style="font-size:22px">✈️</span><div style="flex:1">Telegram-ро пайваст кунед — хотиррасонӣ мегиред (сурат, пӯшидани рӯз).</div><button class="btn sm gold" id="tgJoin">Пайваст</button></div>`;
+  $('tgJoin').onclick = async () => {
+    try{ const r = await DB.rpc('shop_tg_seller_link'); location.href = r.url; box.innerHTML = '<div class="banner">Дар Telegram <b>Start</b>-ро пахш кунед, баъд ба барнома баргардед.</div>'; }
+    catch(e){ toast(errMsg(e), 4000); }
+  };
+}
 async function bioOffer(){
   const box = $('bioOffer'); if(!box || !S.me || bio.get(S.me.email)) return;
   try{ if(localStorage.getItem('hisob-bio-no-' + S.me.email)) return; }catch(e){}
@@ -971,10 +984,10 @@ function renderMain(){
   $('dPrev').disabled = S.day <= CFG.START; $('dPrev').style.opacity = S.day <= CFG.START ? .3 : 1;
   $('dNext').disabled = S.day >= today(); $('dNext').style.opacity = S.day >= today() ? .3 : 1;
   const m = $('main');
-  if(S.tab === 'today'){ m.innerHTML = viewToday(); bioOffer(); }
+  if(S.tab === 'today'){ m.innerHTML = viewToday(); bioOffer(); tgOffer(); }
   else if(S.tab === 'stock') m.innerHTML = viewStock();
   else if(S.tab === 'photos'){ m.innerHTML = viewPhotos(); loadPhotoUrls(); }
-  else if(S.tab === 'cabinet'){ m.innerHTML = isOwner() ? viewCabinet() : ''; if(isOwner()) loadPhotoUrls(); }
+  else if(S.tab === 'cabinet'){ m.innerHTML = isOwner() ? viewCabinet() : ''; if(isOwner()){ loadPhotoUrls(); DB.rpc('shop_tg_seller_status').then(v => { const e = $('tgSeller'); if(e) e.textContent = v ? '✅ Telegram-и шогирд пайваст аст (хотиррасонӣ 19:00 ва 22:00)' : '⏳ Шогирд ҳанӯз Telegram-ро пайваст накардааст'; }).catch(() => {}); } }
 }
 
 /* =====================================================================
@@ -991,7 +1004,7 @@ function moneyCard(m, title){
 }
 function viewToday(){
   const d = S.day, s = dayStats(d);
-  let h = '<div id="bioOffer"></div>';
+  let h = '<div id="bioOffer"></div><div id="tgOffer"></div>';
   if(!S.cash.some(c => alive(c) && c.kind === 'cash_in')){
     h += `<div class="card setup"><h3>👋 Оғози кор</h3>
       <p class="small muted" style="margin-bottom:10px">Бо чанд пул кор сар мекунед? (масалан 50 000). Ин пул <b>касса</b> мешавад.</p>
@@ -1213,7 +1226,7 @@ function viewCabinet(){
   h += `<div class="card"><h3>🙂 Face ID / изи ангушт</h3>${bio.get(S.me.email)
     ? '<p class="small muted" style="margin-bottom:10px">Дар ҳамин дастгоҳ фаъол аст.</p><button class="btn line" data-a="bioOff">Хомӯш кардан</button>'
     : '<p class="small muted" style="margin-bottom:10px">Даромадан бо Face ID ё изи ангушт — бе код.</p><button class="btn gold" data-a="bioOn">🙂 Фаъол кардан</button>'}</div>`;
-  h += `<div class="card"><h3>✈️ Telegram</h3><p class="small muted" style="margin-bottom:10px">Ҳар харид, фурӯш ва хароҷоти шогирд ба Telegram-и шумо меояд.</p><div id="tgBox"><button class="btn line" data-a="tg">Танзим кардан</button></div></div>`;
+  h += `<div class="card"><h3>✈️ Telegram</h3><p class="small muted" style="margin-bottom:10px">Ҳар харид, фурӯш ва хароҷоти шогирд ба Telegram-и шумо меояд.</p><div id="tgBox"><button class="btn line" data-a="tg">Танзим кардан</button></div><div id="tgSeller" class="small muted" style="margin-top:8px"></div></div>`;
   h += `<div class="card"><h3>📱 Дастгоҳҳо</h3><p class="small muted" style="margin-bottom:10px">Танҳо телефонҳои тасдиқшуда ворид мешаванд — ҳатто агар касе кодро донад.</p><button class="btn line" data-a="devices">Нишон додан</button><div id="devBox"></div></div>`;
   h += `<div class="card"><h3>🕵️ Таърихи тағйиротҳо</h3><p class="small muted" style="margin-bottom:10px">Ҳар тағйир, нест кардан ва бекор кардани фурӯш дар ин ҷо навишта мешавад.</p><button class="btn line" data-a="log">Нишон додан</button><div id="logBox"></div></div>`;
   h += `<div class="card" style="border:1.5px solid #F5C2BC"><h3>🗑 Тоза кардан</h3>

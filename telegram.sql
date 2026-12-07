@@ -107,6 +107,9 @@ begin
           perform public.shop_tg_call('answerCallbackQuery', jsonb_build_object('callback_query_id', cb ->> 'id', 'text', split_part(txt, E'\n', 1)));
           perform public.shop_tg_call('editMessageText', jsonb_build_object(
             'chat_id', n.tg_chat, 'message_id', (cb -> 'message' ->> 'message_id')::bigint, 'text', txt));
+        elsif coalesce(u -> 'message' ->> 'text', '') like '/start s%'
+              and public.shop_tg_seller_join(u -> 'message' -> 'chat' ->> 'id', u -> 'message' ->> 'text', u -> 'message' -> 'from' ->> 'first_name') then
+          null;  -- шогирд пайваст шуд (seller_tg.sql)
         elsif (u -> 'message' -> 'chat' ->> 'id') = n.tg_chat then
           txt := lower(coalesce(u -> 'message' ->> 'text', ''));
           if txt like '/report%' or txt like '/hisob%' or txt in ('ҳисобот', 'хисобот', 'отчет', 'отчёт') then
