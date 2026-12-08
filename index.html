@@ -167,6 +167,12 @@ details summary{cursor:pointer;list-style:none}
 @media (min-width:700px){.stats{grid-template-columns:repeat(4,1fr)}.actions{grid-template-columns:repeat(6,1fr)}}
 .langBtn{font-weight:700;letter-spacing:.5px}
 .lockLang{position:absolute;top:calc(40px + env(safe-area-inset-top));right:16px;background:rgba(255,255,255,.12);color:inherit;border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:7px 12px;font-size:14px;cursor:pointer}
+.install-btn{margin-top:22px;padding:13px 20px;border-radius:14px;background:var(--gold,#C9A24B);color:#13203A;font-weight:700;font-size:16px;border:0;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+#iosGuide{position:fixed;inset:0;z-index:99;background:rgba(8,14,28,.86);color:#fff;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:24px 22px calc(96px + env(safe-area-inset-bottom));text-align:left}
+#iosGuide .box{background:#fff;color:#13203A;border-radius:18px;padding:18px 18px 14px;max-width:380px;width:100%;font-size:16px;line-height:1.55}
+#iosGuide .box b{white-space:nowrap}
+#iosGuide .arrow{font-size:46px;margin-top:10px;animation:bob 1s ease-in-out infinite}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(10px)}}
 </style>
 </head>
 <body>
@@ -184,6 +190,7 @@ details summary{cursor:pointer;list-style:none}
   <div class="pad" id="pad"></div>
   <button class="bio-btn hidden" id="bioBtn">🙂 Face ID / изи ангушт</button>
   <button class="lock-cancel hidden" id="lockCancel">Бекор кардан</button>
+  <button class="install-btn hidden" id="installBtn">📲 Барномаро ба экран илова кунед</button>
 </section>
 
 <!-- App -->
@@ -427,6 +434,10 @@ const RU = [
   ['барнома', 'приложение'], ['браузер', 'браузер'],
   ['Ҳар харид, фурӯш ва хароҷоти шогирд ба Telegram-и шумо меояд.', 'Каждая покупка, продажа и расход ученика придёт вам в Telegram.'],
   ['Танзим кардан', 'Настроить'],
+  ['Барномаро ба экран илова кунед', 'Добавить приложение на экран'], ['Ба экран илова кардан', 'Добавить на экран'],
+  ['Дар поён тугмаи', 'Внизу нажмите кнопку'], ['-ро пахш кунед', ''], ['Ба поён кашед →', 'Прокрутите вниз →'], ['Дар боло', 'Вверху'],
+  ['Баъд Ҳисобро ҳамеша аз нишонаи', 'Потом всегда открывайте Ҳисоб с иконки'], ['Фаҳмидам', 'Понятно'],
+  ['(се нуқта)', '(три точки)'], ['Ҳисоб ба экран илова шуд. Акнун аз нишона кушоед.', 'Ҳисоб добавлен на экран. Теперь открывайте с иконки.'],
   ['Паёмҳоро фаъол кунед — барнома хотиррасонӣ мефиристад.', 'Включите уведомления — приложение будет присылать напоминания.'],
   ['Барои гирифтани паёмҳо барномаро аз', 'Чтобы получать уведомления, открывайте приложение с'], ['нишонаи экран', 'иконки на экране'], ['кушоед.', '.'],
   ['Иҷозат дода нашуд. Дар танзимоти телефон паёмҳоро барои Ҳисоб кушоед.', 'Разрешение не дано. Включите уведомления для Ҳисоб в настройках телефона.'],
@@ -885,6 +896,32 @@ async function tryBio(){
 $('bioBtn').onclick = tryBio;
 /* ---- Паёмҳои худи барнома (push) ---- */
 const isStandalone = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+/* ---- Насб ба экран ---- */
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; showInstall(); });
+window.addEventListener('appinstalled', () => { installEvt = null; showInstall(); toast('✅ Ҳисоб ба экран илова шуд. Акнун аз нишона кушоед.', 4500); });
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function showInstall(){
+  const b = $('installBtn'); if(!b) return;
+  const can = !isStandalone() && !DEMO && (installEvt || isIOS() || /Android/.test(navigator.userAgent));
+  b.classList.toggle('hidden', !can);
+}
+$('installBtn').onclick = async () => {
+  if(installEvt){ installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); if(r && r.outcome === 'accepted') installEvt = null; showInstall(); return; }
+  const g = document.createElement('div'); g.id = 'iosGuide';
+  g.innerHTML = isIOS()
+    ? `<div class="box"><div style="font-weight:800;font-size:18px;margin-bottom:8px">📲 Ба экран илова кардан</div>
+        1. Дар поён тугмаи <b>«Поделиться» ⬆️</b>-ро пахш кунед<br>2. Ба поён кашед → <b>«На экран „Домой"»</b><br>3. Дар боло <b>«Добавить»</b><br>
+        <div style="margin-top:8px;color:#5b6577;font-size:14px">Баъд Ҳисобро ҳамеша аз нишонаи <b>Ҳ</b> кушоед.</div>
+        <button class="btn gold" style="margin-top:12px;width:100%" id="iosOk">Фаҳмидам</button></div><div class="arrow">⬇️</div>`
+    : `<div class="box"><div style="font-weight:800;font-size:18px;margin-bottom:8px">📲 Ба экран илова кардан</div>
+        1. Дар боло <b>⋮</b> (се нуқта)-ро пахш кунед<br>2. <b>«Установить приложение»</b> ё <b>«Добавить на главный экран»</b><br>3. <b>«Установить»</b>
+        <button class="btn gold" style="margin-top:12px;width:100%" id="iosOk">Фаҳмидам</button></div>`;
+  document.body.appendChild(g);
+  g.onclick = e => { if(e.target === g || e.target.id === 'iosOk') g.remove(); };
+};
+showInstall();
+
 async function pushSubscribe(){
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
