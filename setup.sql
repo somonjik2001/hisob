@@ -118,10 +118,10 @@ create table if not exists public.shop_photos (
 create index if not exists shop_photos_day_idx on public.shop_photos(day);
 
 -- ---------------------------------------------------------------------
--- Триггерҳо: муаллиф/вақтро сервер мегузорад; шогирд пас аз 12 соат
+-- Триггерҳо: муаллиф/вақтро сервер мегузорад; фурӯшанда пас аз 12 соат
 -- сабтро иваз карда наметавонад; ҳар тағйир ба таърих меравад.
 -- ---------------------------------------------------------------------
--- Рӯзи пӯшида: шогирд дар он ҳеҷ чизро илова/иваз/нест карда наметавонад
+-- Рӯзи пӯшида: фурӯшанда дар он ҳеҷ чизро илова/иваз/нест карда наметавонад
 create or replace function public.shop_day_closed(d date) returns boolean
 language sql stable security definer set search_path = public as $$
   select d is not null and exists(select 1 from public.shop_days where day = d)
@@ -359,5 +359,5 @@ create policy "hisob photos delete" on storage.objects for delete to authenticat
 -- =====================================================================
 insert into public.shop_staff(email, name, role) values
   ('sohib.hisob@example.com',   'Соҳиб',  'owner'),
-  ('shogird.hisob@example.com', 'Шогирд', 'seller')
+  ('shogird.hisob@example.com', 'Фурӯшанда', 'seller')
 on conflict (email) do update set name = excluded.name, role = excluded.role;

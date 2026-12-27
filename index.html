@@ -230,7 +230,7 @@ const CFG = {
   SELLER_EMAIL: "shogird.hisob@example.com",
   TZ: "Asia/Dushanbe",
   CUR: "сом.",
-  EDIT_HOURS: 12,          // шогирд то чанд соат сабташро иваз карда метавонад
+  EDIT_HOURS: 12,          // фурӯшанда то чанд соат сабташро иваз карда метавонад
   OWNER_LOCK_MIN: 15,      // кабинети соҳиб баъд аз чанд дақиқа худ қулф мешавад
   PHOTO_HOUR: 18,          // аз соати чанд хотиррасонии сурати витрина
   VAPID: "BG5iDk5iHlEI-PqnY_CtThThWPXG5Dq59dvFiqNwyYwjoYfXLRF80A9vxn7M0j65RV4n7Z8Is8IEIbI9nkk9MkI",
@@ -258,7 +258,7 @@ const RU = [
   ['Бекор кардан', 'Отмена'],
   ['Рӯзи пеш', 'Предыдущий день'], ['Рӯзи баъд', 'Следующий день'],
   ['Пӯшидан', 'Закрыть'],
-  ['Соҳиб', 'Владелец'], ['соҳиб', 'владелец'], ['Шогирд', 'Ученик'], ['фурӯшанда', 'продавец'],
+  ['Соҳиб', 'Владелец'], ['соҳиб', 'владелец'], ['Фурӯшанда', 'Продавец'], ['фурӯшанда', 'продавец'],
   ['Қулф', 'Замок'], ['Баромадан', 'Выйти'],
   ['Кабинет қулф шуд', 'Кабинет закрыт'],
   ['Аз барнома бароед? Баъд бояд кодро боз ворид кунед.', 'Выйти из программы? Потом нужно будет снова ввести код.'],
@@ -432,7 +432,7 @@ const RU = [
   ['Тасдиқ шуд', 'Подтверждено'], ['Манъ шуд', 'Заблокировано'], ['Интизор', 'Ожидает'],
   ['Тасдиқ', 'Подтвердить'], ['Манъ', 'Блок'],
   ['барнома', 'приложение'], ['браузер', 'браузер'],
-  ['Ҳар харид, фурӯш ва хароҷоти шогирд ба Telegram-и шумо меояд.', 'Каждая покупка, продажа и расход ученика придёт вам в Telegram.'],
+  ['Ҳар харид, фурӯш ва хароҷоти фурӯшанда ба Telegram-и шумо меояд.', 'Каждая покупка, продажа и расход продавца придёт вам в Telegram.'],
   ['Танзим кардан', 'Настроить'],
   ['Барномаро ба экран илова кунед', 'Добавить приложение на экран'], ['Ба экран илова кардан', 'Добавить на экран'],
   ['Дар поён тугмаи', 'Внизу нажмите кнопку'], ['-ро пахш кунед', ''], ['Ба поён кашед →', 'Прокрутите вниз →'], ['Дар боло', 'Вверху'],
@@ -441,7 +441,7 @@ const RU = [
   ['Паёмҳоро фаъол кунед — барнома хотиррасонӣ мефиристад.', 'Включите уведомления — приложение будет присылать напоминания.'],
   ['Барои гирифтани паёмҳо барномаро аз', 'Чтобы получать уведомления, открывайте приложение с'], ['нишонаи экран', 'иконки на экране'], ['кушоед.', '.'],
   ['Иҷозат дода нашуд. Дар танзимоти телефон паёмҳоро барои Ҳисоб кушоед.', 'Разрешение не дано. Включите уведомления для Ҳисоб в настройках телефона.'],
-  ['Паёмҳо фаъол шуданд', 'Уведомления включены'], ['Telegram-и шогирд пайваст аст (хотиррасонӣ 19:00 ва 22:00)', 'Telegram ученика подключён (напоминания 19:00 и 22:00)'], ['Шогирд ҳанӯз Telegram-ро пайваст накардааст', 'Ученик ещё не подключил Telegram'],
+  ['Паёмҳо фаъол шуданд', 'Уведомления включены'], ['Telegram-и фурӯшанда пайваст аст (хотиррасонӣ 19:00 ва 22:00)', 'Telegram продавца подключён (напоминания 19:00 и 22:00)'], ['Фурӯшанда ҳанӯз Telegram-ро пайваст накардааст', 'Продавец ещё не подключил Telegram'],
   ['Telegram-ро пайваст кунед — хотиррасонӣ мегиред (сурат, пӯшидани рӯз).', 'Подключите Telegram — будете получать напоминания (фото, закрытие дня).'],
   ['Дар Telegram', 'В Telegram'], ['-ро пахш кунед, баъд ба барнома баргардед.', ', затем вернитесь в приложение.'], ['Telegram пайваст аст', 'Telegram подключён'],
   ['Дар Telegram', 'В Telegram'], ['ном диҳед', 'дайте имя'], ['токен нусха кунед', 'скопируйте токен'],
@@ -667,7 +667,7 @@ function makeSupabaseDB(){
 function makeDemoDB(){
   const KEY = 'hisob_demo_v1';
   const load = () => JSON.parse(localStorage.getItem(KEY) || 'null') || { items:[], cash:[], days:[], photos:[], log:[], who:null,
-    staff:[{email:'owner@demo', name:'Соҳиб', role:'owner'}, {email:'seller@demo', name:'Шогирд', role:'seller'}] };
+    staff:[{email:'owner@demo', name:'Соҳиб', role:'owner'}, {email:'seller@demo', name:'Фурӯшанда', role:'seller'}] };
   let st = load();
   const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(st)); }catch(e){ toast('Ҷой дар телефон кам аст'); } };
   const tbl = t => st[t.replace('shop_', '')];
@@ -1060,7 +1060,7 @@ function renderMain(){
   if(S.tab === 'today'){ m.innerHTML = viewToday(); bioOffer(); tgOffer(); pushOffer(); }
   else if(S.tab === 'stock') m.innerHTML = viewStock();
   else if(S.tab === 'photos'){ m.innerHTML = viewPhotos(); loadPhotoUrls(); }
-  else if(S.tab === 'cabinet'){ m.innerHTML = isOwner() ? viewCabinet() : ''; if(isOwner()){ loadPhotoUrls(); DB.rpc('shop_tg_seller_status').then(v => { const e = $('tgSeller'); if(e) e.textContent = v ? '✅ Telegram-и шогирд пайваст аст (хотиррасонӣ 19:00 ва 22:00)' : '⏳ Шогирд ҳанӯз Telegram-ро пайваст накардааст'; }).catch(() => {}); } }
+  else if(S.tab === 'cabinet'){ m.innerHTML = isOwner() ? viewCabinet() : ''; if(isOwner()){ loadPhotoUrls(); DB.rpc('shop_tg_seller_status').then(v => { const e = $('tgSeller'); if(e) e.textContent = v ? '✅ Telegram-и фурӯшанда пайваст аст (хотиррасонӣ 19:00 ва 22:00)' : '⏳ Фурӯшанда ҳанӯз Telegram-ро пайваст накардааст'; }).catch(() => {}); } }
 }
 
 /* =====================================================================
@@ -1299,7 +1299,7 @@ function viewCabinet(){
   h += `<div class="card"><h3>🙂 Face ID / изи ангушт</h3>${bio.get(S.me.email)
     ? '<p class="small muted" style="margin-bottom:10px">Дар ҳамин дастгоҳ фаъол аст.</p><button class="btn line" data-a="bioOff">Хомӯш кардан</button>'
     : '<p class="small muted" style="margin-bottom:10px">Даромадан бо Face ID ё изи ангушт — бе код.</p><button class="btn gold" data-a="bioOn">🙂 Фаъол кардан</button>'}</div>`;
-  h += `<div class="card"><h3>✈️ Telegram</h3><p class="small muted" style="margin-bottom:10px">Ҳар харид, фурӯш ва хароҷоти шогирд ба Telegram-и шумо меояд.</p><div id="tgBox"><button class="btn line" data-a="tg">Танзим кардан</button></div><div id="tgSeller" class="small muted" style="margin-top:8px"></div></div>`;
+  h += `<div class="card"><h3>✈️ Telegram</h3><p class="small muted" style="margin-bottom:10px">Ҳар харид, фурӯш ва хароҷоти фурӯшанда ба Telegram-и шумо меояд.</p><div id="tgBox"><button class="btn line" data-a="tg">Танзим кардан</button></div><div id="tgSeller" class="small muted" style="margin-top:8px"></div></div>`;
   h += `<div class="card"><h3>📱 Дастгоҳҳо</h3><p class="small muted" style="margin-bottom:10px">Танҳо телефонҳои тасдиқшуда ворид мешаванд — ҳатто агар касе кодро донад.</p><button class="btn line" data-a="devices">Нишон додан</button><div id="devBox"></div></div>`;
   h += `<div class="card"><h3>🕵️ Таърихи тағйиротҳо</h3><p class="small muted" style="margin-bottom:10px">Ҳар тағйир, нест кардан ва бекор кардани фурӯш дар ин ҷо навишта мешавад.</p><button class="btn line" data-a="log">Нишон додан</button><div id="logBox"></div></div>`;
   h += `<div class="card" style="border:1.5px solid #F5C2BC"><h3>🗑 Тоза кардан</h3>

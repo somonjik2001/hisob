@@ -58,8 +58,8 @@ language plpgsql security definer set search_path = public as $$
 declare who text; m text;
 begin
   if coalesce(public.shop_role(), '') = 'owner' then return null; end if;
-  select coalesce(name, 'Шогирд') into who from public.shop_staff where email = public.shop_email();
-  who := coalesce(who, 'Шогирд');
+  select coalesce(name, 'Фурӯшанда') into who from public.shop_staff where email = public.shop_email();
+  who := coalesce(who, 'Фурӯшанда');
 
   if tg_table_name = 'shop_items' then
     if tg_op = 'INSERT' then

@@ -50,7 +50,7 @@ begin
     order by (u ->> 'update_id')::bigint desc limit 1;
   if chat is null then return 'nostart'; end if;
   update public.shop_notify set tg_chat = chat, enabled = true where id = 1;
-  perform public.shop_wa(E'Ҳисоб ✅\nTelegram пайваст шуд' || case when nm <> '' then ', ' || nm else '' end || E'!\nАкнун ҳар харид ва фурӯши шогирд ба ин ҷо меояд.');
+  perform public.shop_wa(E'Ҳисоб ✅\nTelegram пайваст шуд' || case when nm <> '' then ', ' || nm else '' end || E'!\nАкнун ҳар харид ва фурӯши фурӯшанда ба ин ҷо меояд.');
   return 'ok';
 end $$;
 revoke all on function public.shop_tg_link_finish(bigint) from public, anon;

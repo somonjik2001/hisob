@@ -70,7 +70,7 @@ begin
       begin
         execute 'select public.shop_wa($1)' using
           E'Ҳисоб ⚠️\nТелефони нав бо коди ' || st.name || E' кӯшиши даромадан кард:\n' || coalesce(p_label, '')
-          || E'\nАгар ин шумо ё шогирд набошед — тасдиқ накунед. Кабинет → 📱 Дастгоҳҳо';
+          || E'\nАгар ин шумо ё фурӯшанда набошед — тасдиқ накунед. Кабинет → 📱 Дастгоҳҳо';
       exception when others then null;
       end;
     end if;

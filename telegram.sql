@@ -52,7 +52,7 @@ begin
       returning id into nid;
     if s = 'pending' then
       perform public.shop_tg(
-        E'⚠️ Дастгоҳи нав\nКод: ' || st.name || E'\n' || coalesce(p_label, '') || E'\n\nАгар ин шумо ё шогирд набошед — «Манъ»-ро пахш кунед.',
+        E'⚠️ Дастгоҳи нав\nКод: ' || st.name || E'\n' || coalesce(p_label, '') || E'\n\nАгар ин шумо ё фурӯшанда набошед — «Манъ»-ро пахш кунед.',
         jsonb_build_object('inline_keyboard', jsonb_build_array(jsonb_build_array(
           jsonb_build_object('text', '✅ Тасдиқ', 'callback_data', 'ok:' || nid),
           jsonb_build_object('text', '⛔ Манъ',  'callback_data', 'no:' || nid)))));
@@ -109,7 +109,7 @@ begin
             'chat_id', n.tg_chat, 'message_id', (cb -> 'message' ->> 'message_id')::bigint, 'text', txt));
         elsif coalesce(u -> 'message' ->> 'text', '') like '/start s%'
               and public.shop_tg_seller_join(u -> 'message' -> 'chat' ->> 'id', u -> 'message' ->> 'text', u -> 'message' -> 'from' ->> 'first_name') then
-          null;  -- шогирд пайваст шуд (seller_tg.sql)
+          null;  -- фурӯшанда пайваст шуд (seller_tg.sql)
         elsif (u -> 'message' -> 'chat' ->> 'id') = n.tg_chat then
           txt := lower(coalesce(u -> 'message' ->> 'text', ''));
           if txt like '/report%' or txt like '/hisob%' or txt in ('ҳисобот', 'хисобот', 'отчет', 'отчёт') then
@@ -191,7 +191,7 @@ language plpgsql security definer set search_path = public as $$
 declare d date := (now() at time zone 'Asia/Dushanbe')::date;
 begin
   if exists (select 1 from shop_days where day = d) then return; end if;  -- аллакай пӯшида, ҳисобот рафтааст
-  perform public.shop_daily_report(d, '', E'⚠️ Соати 23:00 — рӯз ҳанӯз ПӮШИДА НАШУДААСТ!\nВақте шогирд рӯзро пӯшад, ҳисоботи пурра меояд.\n\n');
+  perform public.shop_daily_report(d, '', E'⚠️ Имрӯз рӯз пӯшида нашудааст.\n\n');
 end $$;
 revoke all on function public.shop_late_check() from public, anon, authenticated;
 

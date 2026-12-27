@@ -2,7 +2,7 @@
 -- Ҳисоб — хотиррасонӣ ба Telegram-и ШОГИРД
 --   19:00 — агар сурати витрина гирифта нашуда бошад
 --   22:00 — агар рӯз пӯшида нашуда бошад
--- Шогирд дар барнома тугмаи «✈️ Telegram» -ро пахш мекунад → бот кушода
+-- Фурӯшанда дар барнома тугмаи «✈️ Telegram» -ро пахш мекунад → бот кушода
 -- мешавад → Start → пайваст. (Талаб: telegram.sql)
 -- =====================================================================
 alter table public.shop_notify
@@ -23,7 +23,7 @@ exception when others then null;
 end $$;
 revoke all on function public.shop_tg_to(text, text) from public, anon, authenticated;
 
--- Пайванди яккарата барои шогирд (1 соат эътибор дорад)
+-- Пайванди яккарата барои фурӯшанда (1 соат эътибор дорад)
 create or replace function public.shop_tg_seller_link() returns json
 language plpgsql volatile security definer set search_path = public as $$
 declare c text; b text;
@@ -46,7 +46,7 @@ $$;
 revoke all on function public.shop_tg_seller_status() from public, anon;
 grant execute on function public.shop_tg_seller_status() to authenticated;
 
--- Бот: «/start <код>» аз шогирд
+-- Бот: «/start <код>» аз фурӯшанда
 create or replace function public.shop_tg_seller_join(chat text, txt text, nm text) returns boolean
 language plpgsql security definer set search_path = public as $$
 declare n record;
@@ -56,7 +56,7 @@ begin
   if split_part(txt, ' ', 2) <> n.seller_code then return false; end if;
   update public.shop_notify set tg_seller_chat = chat, seller_code = null where id = 1;
   perform public.shop_tg_to(chat, E'Ҳисоб 👋\nTelegram пайваст шуд! Ман ба шумо хотиррасонӣ мефиристам:\n📷 19:00 — агар сурати витрина гирифта нашуда бошад\n🧮 22:00 — агар рӯз пӯшида нашуда бошад');
-  perform public.shop_tg(E'✈️ Шогирд Telegram-и худро пайваст кард' || case when coalesce(nm, '') <> '' then ' (' || nm || ')' else '' end || E'.\nАкнун хотиррасониҳо ба ӯ мераванд.');
+  perform public.shop_tg(E'✈️ Фурӯшанда Telegram-и худро пайваст кард' || case when coalesce(nm, '') <> '' then ' (' || nm || ')' else '' end || E'.\nАкнун хотиррасониҳо ба ӯ мераванд.');
   return true;
 end $$;
 revoke all on function public.shop_tg_seller_join(text, text, text) from public, anon, authenticated;
